@@ -6,31 +6,32 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get("onside_token")?.value;
   const user = token ? verifyToken(token) : null;
 
-  // Public routes (landing page at / is public; auth pages redirect authed users away)
-  const publicRoutes = ["/", "/login", "/methodology", "/api/auth/login", "/api/public/metrics"];
-  if (publicRoutes.includes(pathname)) {
-    if (pathname === "/") {
-      return NextResponse.next();
-    }
-    if (user) {
-      return NextResponse.redirect(new URL(user.role === "super_admin" ? "/admin" : "/dashboard", request.url));
+  // V0 Personal-Tool Mode: main app routes and data APIs are directly accessible
+  // without a login gate. Only /admin and /api/admin require super_admin auth.
+  const isAdminPage = pathname.startsWith("/admin");
+  const isAdminApi = pathname.startsWith("/api/admin");
+
+  if (!isAdminPage && !isAdminApi) {
+    if (pathname === "/login" && user) {
+      return NextResponse.redirect(
+        new URL(user.role === "super_admin" ? "/admin" : "/", request.url)
+      );
     }
     return NextResponse.next();
   }
 
-  // Auth required for everything else
   if (!user) {
+    if (isAdminApi) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // Admin routes protection
-  if (pathname.startsWith("/admin") && user.role !== "super_admin") {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
-  }
-
-  // User cannot access admin API routes
-  if (pathname.startsWith("/api/admin") && user.role !== "super_admin") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (user.role !== "super_admin") {
+    if (isAdminApi) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.redirect(new URL("/", request.url));
   }
 
   return NextResponse.next();

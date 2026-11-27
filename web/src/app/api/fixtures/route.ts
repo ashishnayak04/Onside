@@ -1,27 +1,15 @@
-import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
-import { query } from "@/lib/db";
+import { NextRequest, NextResponse } from "next/server";
+import { getMatchdayFixtures } from "@/lib/queries";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    await requireAuth();
-
-    const matches = await query(`
-      SELECT m.*, 
-        ht.name as home_team_name, ht.short_name as home_short,
-        at.name as away_team_name, at.short_name as away_short
-      FROM matches m
-      LEFT JOIN teams ht ON m.home_team_id = ht.id
-      LEFT JOIN teams at ON m.away_team_id = at.id
-      WHERE m.status = 'scheduled'
-      ORDER BY m.match_date ASC
-      LIMIT 50
-    `);
-
+    const { searchParams } = new URL(request.url);
+    const limitParam = parseInt(searchParams.get("limit") || "100", 10);
+    const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 600) : 100;
+    const matches = await getMatchdayFixtures(limit);
     return NextResponse.json({ matches });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Unknown";
-    if (msg === "Unauthorized") return NextResponse.json({ error: msg }, { status: 401 });
+    console.error("GET /api/fixtures failed:", e);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

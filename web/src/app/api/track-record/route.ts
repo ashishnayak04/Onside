@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
 import { query, queryOne } from "@/lib/db";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAuth();
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get("page") || "1", 10);
-    const limit = parseInt(searchParams.get("limit") || "20", 10);
+    const limit = parseInt(searchParams.get("limit") || "50", 10);
     const offset = (page - 1) * limit;
 
     const records = await query(`
-      SELECT tr.*, 
+      SELECT tr.*, m.competition, m.match_date,
         ht.name as home_team_name, at.name as away_team_name,
         p.predicted_home_score, p.predicted_away_score
       FROM track_record tr
@@ -47,8 +45,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Unknown";
-    if (msg === "Unauthorized") return NextResponse.json({ error: msg }, { status: 401 });
+    console.error("GET /api/track-record failed:", e);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

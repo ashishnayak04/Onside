@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
 import { query } from "@/lib/db";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAuth();
     const { searchParams } = new URL(request.url);
     const matchId = searchParams.get("match_id");
 
@@ -12,7 +10,8 @@ export async function GET(request: NextRequest) {
       const predictions = await query(
         `SELECT p.*, m.home_team_id, m.away_team_id,
           ht.name as home_team_name, at.name as away_team_name,
-          m.home_score, m.away_score, m.match_date, m.competition
+          m.home_score, m.away_score, m.match_date, m.competition,
+          m.odds_home, m.odds_draw, m.odds_away
          FROM predictions p
          JOIN matches m ON p.match_id = m.id
          LEFT JOIN teams ht ON m.home_team_id = ht.id
@@ -37,25 +36,25 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ prediction: predictions[0] || null, playerPredictions: playerPreds });
     }
 
-    // All predictions with match info
     const predictions = await query(`
-      SELECT p.id, p.match_id, p.predicted_home_score, p.predicted_away_score,
+      SELECT DISTINCT ON (m.id)
+        p.id, p.match_id, p.predicted_home_score, p.predicted_away_score,
         p.predicted_outcome, p.home_win_prob, p.draw_prob, p.away_win_prob,
         p.confidence, p.model_version, p.created_at,
         m.match_date, m.competition, m.home_score, m.away_score, m.status,
+        m.odds_home, m.odds_draw, m.odds_away,
         ht.name as home_team_name, at.name as away_team_name
       FROM predictions p
       JOIN matches m ON p.match_id = m.id
       LEFT JOIN teams ht ON m.home_team_id = ht.id
       LEFT JOIN teams at ON m.away_team_id = at.id
-      ORDER BY m.match_date DESC
-      LIMIT 50
+      ORDER BY m.id, p.created_at DESC
+      LIMIT 100
     `);
 
     return NextResponse.json({ predictions });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Unknown";
-    if (msg === "Unauthorized") return NextResponse.json({ error: msg }, { status: 401 });
+    console.error("GET /api/predictions failed:", e);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

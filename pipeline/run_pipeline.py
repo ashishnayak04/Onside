@@ -152,14 +152,14 @@ def step_calibrate_temperature() -> dict:
 # ===================================================================
 
 def step_build_features() -> list[dict]:
-    """Build features for upcoming fixtures."""
-    from features.build_features import build_features_for_fixture
+    """Build features for all scheduled fixtures."""
+    from features.build_features import build_features_for_fixture, prepare_history_df
 
     log.info("=" * 60)
-    log.info("STEP 3: Building features for upcoming fixtures")
+    log.info("STEP 4: Building features for scheduled fixtures")
     log.info("=" * 60)
 
-    # Get upcoming matches (scheduled, with team IDs)
+    # Get all scheduled matches (matches generator.py scope)
     upcoming = fetch_all("""
         SELECT m.id, m.match_date, m.home_team_id, m.away_team_id,
                ht.name AS home_team, at.name AS away_team, m.competition, m.season
@@ -167,13 +167,11 @@ def step_build_features() -> list[dict]:
         JOIN teams ht ON m.home_team_id = ht.id
         JOIN teams at ON m.away_team_id = at.id
         WHERE m.status = 'scheduled'
-          AND m.match_date > NOW()
         ORDER BY m.match_date ASC
-        LIMIT 100
     """)
 
     if not upcoming:
-        log.info("No upcoming fixtures found")
+        log.info("No scheduled fixtures found")
         return []
 
     # Load all historical matches for feature computation
@@ -188,7 +186,7 @@ def step_build_features() -> list[dict]:
     import pandas as pd
     from predict.generator import resolve_fd_name
 
-    hist_df = pd.DataFrame(all_historical)
+    hist_df = prepare_history_df(pd.DataFrame(all_historical))
 
     # Resolve current-season (fd.org) team names to the fd.co.uk names used in
     # historical_matches so rolling form / h2h / splits actually match rows.
@@ -257,8 +255,9 @@ def step_predict_and_write(fixtures_with_features: list[dict]) -> int:
     from predict.player_props import fetch_players
     from predict.player_props_sync import sync_players, write_props_for_predictions
 
-    # Understat season-start year for the current season (e.g. 2026 -> 2026/27).
-    season_year = timezone_now().year
+    # Understat season-start year for the current season (e.g. Jul+ -> year, Jan-Jun -> year-1).
+    now_utc = timezone_now()
+    season_year = now_utc.year if now_utc.month >= 7 else now_utc.year - 1
 
     preds_without_players = fetch_all("""
         SELECT p.id AS prediction_id, p.predicted_home_score, p.predicted_away_score,
@@ -342,6 +341,17 @@ def step_calibrate() -> dict:
     bonus = learn_draw_bonus()
     store_draw_bonus(bonus)
     return {"draw_bonus": bonus}
+
+
+def step_rl_feedback() -> dict:
+    """Compute online reward/penalty metrics and update team residual multipliers."""
+    from predict.rl_feedback import update_rl_feedback
+
+    log.info("=" * 60)
+    log.info("STEP 6b: Updating RL reward/penalty feedback")
+    log.info("=" * 60)
+
+    return update_rl_feedback()
 
 
 # ===================================================================
@@ -457,6 +467,14 @@ def run_pipeline(
     except Exception as exc:
         log.error("Calibration step failed: %s", exc)
         summary["steps"]["calibration"] = {"status": "error", "error": str(exc)}
+
+    # Step 7b: RL reward/penalty feedback loop
+    try:
+        rl = step_rl_feedback()
+        summary["steps"]["rl_feedback"] = rl
+    except Exception as exc:
+        log.error("RL feedback step failed: %s", exc)
+        summary["steps"]["rl_feedback"] = {"status": "error", "error": str(exc)}
 
     elapsed = time.time() - start
     summary["elapsed_seconds"] = round(elapsed, 1)

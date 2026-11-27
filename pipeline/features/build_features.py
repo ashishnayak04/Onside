@@ -183,6 +183,15 @@ def _season_averages(df: pd.DataFrame, team: str, season: str | None = None) -> 
     }
 
 
+def prepare_history_df(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalize ``match_date`` once so per-fixture feature calls avoid repeated copies."""
+    out = df.copy()
+    out["match_date"] = pd.to_datetime(out["match_date"], errors="coerce")
+    if out["match_date"].dt.tz is not None:
+        out["match_date"] = out["match_date"].dt.tz_localize(None)
+    return out
+
+
 def build_features_for_fixture(
     df: pd.DataFrame,
     home_team: str,
@@ -203,12 +212,8 @@ def build_features_for_fixture(
     season : str, optional
         Current season string for season-level stats.
     """
-    # Normalize all match_date values to timestamp-naive datetimes so date-typed
-    # historical rows and tz-aware fixture datetimes compare cleanly.
-    df = df.copy()
-    df["match_date"] = pd.to_datetime(df["match_date"], errors="coerce")
-    if df["match_date"].dt.tz is not None:
-        df["match_date"] = df["match_date"].dt.tz_localize(None)
+    if not pd.api.types.is_datetime64_any_dtype(df["match_date"]) or df["match_date"].dt.tz is not None:
+        df = prepare_history_df(df)
     if getattr(match_date, "tzinfo", None) is not None:
         match_date = match_date.astimezone(timezone.utc).replace(tzinfo=None)
 
