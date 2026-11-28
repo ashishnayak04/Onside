@@ -10,6 +10,7 @@ import type {
 import { TeamLogo } from "@/components/TeamLogo";
 import { TeamDrawer } from "@/components/TeamDrawer";
 import { formatISTDateTime } from "@/lib/time";
+import { getOneLineSuggestion } from "@/lib/suggestion";
 
 interface MatchData {
   id: string;
@@ -114,6 +115,17 @@ export function MatchDetailClient({
   const hPct = prediction ? Math.round(prediction.home_win_prob * 100) : 0;
   const dPct = prediction ? Math.round(prediction.draw_prob * 100) : 0;
   const aPct = prediction ? Math.round(prediction.away_win_prob * 100) : 0;
+  const suggestion = prediction
+    ? getOneLineSuggestion({
+        homeTeam: match.home_team_name,
+        awayTeam: match.away_team_name,
+        homeProb: prediction.home_win_prob,
+        drawProb: prediction.draw_prob,
+        awayProb: prediction.away_win_prob,
+        predictedOutcome: prediction.predicted_outcome,
+        markets: snapshot?.markets,
+      })
+    : null;
 
   const filteredProps = useMemo(() => {
     let list = playerPredictions.filter((p) => {
@@ -224,14 +236,18 @@ export function MatchDetailClient({
               <span className="text-xs font-mono font-bold uppercase tracking-wider text-leaf2">
                 Match Verdict
               </span>
-              <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-panel border border-forest2 text-chalk">
-                {Math.round(prediction.confidence * 100) >= 58
-                  ? "Strong Call"
-                  : Math.round(prediction.confidence * 100) >= 45
-                  ? "Moderate Lean"
-                  : "Tight Matchup"}
-              </span>
+              {suggestion && (
+                <span className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border ${suggestion.tagClass}`}>
+                  {suggestion.tag}
+                </span>
+              )}
             </div>
+
+            {suggestion && (
+              <p className="text-sm font-semibold text-chalk bg-panel/80 px-3.5 py-2 rounded-lg border border-ghostline">
+                {suggestion.line}
+              </p>
+            )}
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>

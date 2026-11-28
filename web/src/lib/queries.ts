@@ -30,6 +30,13 @@ export interface FixtureWithPrediction {
   model_version: string | null;
   most_likely_score: [number, number] | null;
   most_likely_score_prob: number | null;
+  markets: {
+    over_2_5?: number;
+    under_2_5?: number;
+    btts_yes?: number;
+    dc_1x?: number;
+    dc_x2?: number;
+  } | null;
 }
 
 export interface ExplainData {
@@ -234,7 +241,8 @@ export async function getMatchdayFixtures(limit = 250): Promise<FixtureWithPredi
              p.predicted_outcome, p.predicted_home_score, p.predicted_away_score,
              p.home_win_prob, p.draw_prob, p.away_win_prob, p.confidence, p.model_version,
              p.feature_snapshot->'most_likely_score' AS most_likely_score,
-             (p.feature_snapshot->>'most_likely_score_prob')::float AS most_likely_score_prob
+             (p.feature_snapshot->>'most_likely_score_prob')::float AS most_likely_score_prob,
+             p.feature_snapshot->'markets' AS markets
       FROM matches m
       LEFT JOIN teams ht ON m.home_team_id = ht.id
       LEFT JOIN teams at ON m.away_team_id = at.id
@@ -285,6 +293,7 @@ export async function getMatchdayFixtures(limit = 250): Promise<FixtureWithPredi
         ? [Number(r.most_likely_score[0]), Number(r.most_likely_score[1])]
         : null,
       most_likely_score_prob: r.most_likely_score_prob !== null ? Number(r.most_likely_score_prob) : null,
+      markets: (r.markets as FixtureWithPrediction["markets"]) ?? null,
     }));
   } catch (e) {
     console.error("getMatchdayFixtures failed:", e);

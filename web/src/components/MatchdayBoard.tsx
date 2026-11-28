@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { FixtureWithPrediction, HubSummary } from "@/lib/queries";
 import { TeamLogo } from "@/components/TeamLogo";
+import { getOneLineSuggestion } from "@/lib/suggestion";
 import {
   formatISTDateKey,
   formatISTDayHeading,
@@ -390,6 +391,15 @@ export function MatchdayBoard({
                   const hPct = hasPred ? Math.round(f.home_win_prob! * 100) : 0;
                   const dPct = hasPred ? Math.round(f.draw_prob! * 100) : 0;
                   const aPct = hasPred ? Math.round(f.away_win_prob! * 100) : 0;
+                  const suggestion = getOneLineSuggestion({
+                    homeTeam: f.home_short || f.home_team_name,
+                    awayTeam: f.away_short || f.away_team_name,
+                    homeProb: f.home_win_prob,
+                    drawProb: f.draw_prob,
+                    awayProb: f.away_win_prob,
+                    predictedOutcome: f.predicted_outcome,
+                    markets: f.markets,
+                  });
 
                   return (
                     <Link
@@ -474,6 +484,16 @@ export function MatchdayBoard({
                               {pickLabel(f)}
                             </span>
                           </div>
+                          {suggestion && (
+                            <div className="pt-2 border-t border-ghostline flex items-center gap-2 text-xs">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border shrink-0 ${suggestion.tagClass}`}
+                              >
+                                {suggestion.tag}
+                              </span>
+                              <span className="text-chalk font-medium truncate">{suggestion.line}</span>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <p className="text-xs font-mono text-stale">
