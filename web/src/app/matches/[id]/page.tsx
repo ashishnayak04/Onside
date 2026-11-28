@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { MatchDetailClient } from "@/components/MatchDetailClient";
-import { getBetLog, getHubSummary, getMatchDetail } from "@/lib/queries";
+import { getHubSummary, getMatchDetail } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -11,10 +11,9 @@ export default async function MatchDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [summary, detail, betData] = await Promise.all([
+  const [summary, detail] = await Promise.all([
     getHubSummary(),
     getMatchDetail(id),
-    getBetLog(id),
   ]);
 
   if (!detail) notFound();
@@ -25,7 +24,6 @@ export default async function MatchDetailPage({
         match={detail.match}
         prediction={detail.prediction}
         playerPredictions={detail.playerPredictions}
-        initialBets={betData.bets}
       />
     </AppShell>
   );

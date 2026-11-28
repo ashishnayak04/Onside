@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 import type { HubSummary } from "@/lib/queries";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Matchday Picks" },
-  { href: "/track-record", label: "Results & ROI" },
+  { href: "/", label: "Matchday" },
+  { href: "/track-record", label: "Track Record" },
 ];
 
 export function AppShell({

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import type { BetLogRow, RLStats, TrackRecordRow } from "@/lib/queries";
+import type { TrackRecordRow } from "@/lib/queries";
 import { formatISTShortDate } from "@/lib/time";
 
 interface TrackStats {
@@ -12,16 +12,6 @@ interface TrackStats {
   avg_confidence: number;
   draw_calls: number;
   by_competition: { competition: string; total: number; correct: number; accuracy: number }[];
-}
-
-interface BetSummary {
-  total_bets: number;
-  settled_bets: number;
-  won_bets: number;
-  total_staked: number;
-  total_payout: number;
-  profit: number;
-  roi: number;
 }
 
 const FILTERS = ["All", "La Liga", "UCL", "Hits", "Misses"] as const;
@@ -37,31 +27,12 @@ function outcomeLabel(o: string | null): string {
 export function TrackRecordClient({
   records,
   stats,
-  rlStats,
-  initialBets = [],
-  betSummary,
 }: {
   records: TrackRecordRow[];
   stats: TrackStats;
-  rlStats?: RLStats | null;
-  initialBets?: BetLogRow[];
-  betSummary?: BetSummary;
 }) {
   const [filter, setFilter] = useState<Filter>("All");
   const [search, setSearch] = useState("");
-  const [bets, setBets] = useState<BetLogRow[]>(initialBets);
-
-  async function handleSettleBet(id: string, status: "won" | "lost" | "void") {
-    const res = await fetch("/api/bets", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setBets((prev) => prev.map((b) => (b.id === id ? data.bet : b)));
-    }
-  }
 
   const trendPoints = useMemo(() => {
     const ordered = [...records]
@@ -252,90 +223,6 @@ export function TrackRecordClient({
                 </div>
               ))}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Personal Bet Log Summary */}
-      {betSummary && betSummary.total_bets > 0 && (
-        <div className="dash-card p-5 space-y-2">
-          <p className="text-xs font-mono uppercase text-stale">
-            Personal Bet Log ({betSummary.total_bets} picks)
-          </p>
-          <div className="flex items-baseline justify-between">
-            <span
-              className={`text-2xl font-black font-mono ${
-                betSummary.profit >= 0 ? "text-leaf2" : "text-danger2"
-              }`}
-            >
-              {betSummary.profit >= 0
-                ? `+${betSummary.profit.toFixed(2)}`
-                : betSummary.profit.toFixed(2)}{" "}
-              ({betSummary.roi >= 0 ? `+${betSummary.roi}%` : `${betSummary.roi}%`} ROI)
-            </span>
-            <span className="text-xs font-mono text-stale">
-              {betSummary.won_bets}/{betSummary.settled_bets} settled won
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Personal Bet Log Table */}
-      {bets.length > 0 && (
-        <div className="dash-card overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-ghostline flex items-center justify-between">
-            <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-stale">
-              Logged Bets ({bets.length})
-            </h2>
-          </div>
-          <div className="table-scroll">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-ink border-b border-ghostline text-left text-xs font-mono uppercase text-stale">
-                  <th className="px-4 py-3">Match</th>
-                  <th className="px-4 py-3">Pick</th>
-                  <th className="px-4 py-3">Odds</th>
-                  <th className="px-4 py-3">Stake</th>
-                  <th className="px-4 py-3 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bets.map((b, i) => (
-                  <tr key={b.id} className={i % 2 === 0 ? "bg-panel" : "bg-ink/40"}>
-                    <td className="px-4 py-3">
-                      <Link href={`/matches/${b.match_id}`} className="font-semibold text-chalk hover:text-leaf2">
-                        {b.home_team_name} vs {b.away_team_name}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs">{b.market} · {b.pick}</td>
-                    <td className="px-4 py-3 font-mono text-xs">@{Number(b.odds).toFixed(2)}</td>
-                    <td className="px-4 py-3 font-mono text-xs">{Number(b.stake).toFixed(0)}</td>
-                    <td className="px-4 py-3 text-right font-mono text-xs">
-                      {b.status === "pending" ? (
-                        <div className="inline-flex gap-1.5">
-                          <button
-                            onClick={() => handleSettleBet(b.id, "won")}
-                            className="px-2 py-0.5 rounded bg-forest text-leaf2 font-bold cursor-pointer"
-                          >
-                            Won
-                          </button>
-                          <button
-                            onClick={() => handleSettleBet(b.id, "lost")}
-                            className="px-2 py-0.5 rounded bg-red-50 text-danger2 font-bold cursor-pointer"
-                          >
-                            Lost
-                          </button>
-                        </div>
-                      ) : (
-                        <span className={b.status === "won" ? "text-leaf2 font-bold uppercase" : "text-danger2 font-bold uppercase"}>
-                          {b.status}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         </div>
       )}
