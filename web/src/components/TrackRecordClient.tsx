@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { BetLogRow, RLStats, TrackRecordRow } from "@/lib/queries";
+import { formatISTShortDate } from "@/lib/time";
 
 interface TrackStats {
   total: number;
@@ -61,6 +62,46 @@ export function TrackRecordClient({
       setBets((prev) => prev.map((b) => (b.id === id ? data.bet : b)));
     }
   }
+
+  const trendPoints = useMemo(() => {
+    const ordered = [...records]
+      .filter((r) => r.was_correct !== null)
+      .reverse();
+    let hits = 0;
+    return ordered.map((r, i) => {
+      if (r.was_correct) hits += 1;
+      const acc = (hits / (i + 1)) * 100;
+      return { idx: i + 1, acc };
+    });
+  }, [records]);
+
+  const calibrationBuckets = useMemo(() => {
+    const defs = [
+      { label: "30–40%", min: 0.3, max: 0.4 },
+      { label: "40–50%", min: 0.4, max: 0.5 },
+      { label: "50–60%", min: 0.5, max: 0.6 },
+      { label: "60–70%", min: 0.6, max: 0.7 },
+      { label: "70%+", min: 0.7, max: 1.01 },
+    ];
+    return defs.map((d) => {
+      const items = records.filter(
+        (r) =>
+          r.confidence !== null &&
+          r.was_correct !== null &&
+          r.confidence >= d.min &&
+          r.confidence < d.max
+      );
+      const predAvg =
+        items.length > 0
+          ? (items.reduce((s, r) => s + (r.confidence ?? 0), 0) / items.length) * 100
+          : (d.min + Math.min(d.max, 0.85)) * 50;
+      const actualRate =
+        items.length > 0
+          ? (items.filter((r) => r.was_correct).length / items.length) * 100
+          : 0;
+      return { ...d, count: items.length, predAvg, actualRate };
+    });
+  }, [records]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -147,53 +188,95 @@ export function TrackRecordClient({
         </div>
       )}
 
-      {/* RL Feedback & Bet Log Summary */}
-      {(rlStats || (betSummary && betSummary.total_bets > 0)) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {rlStats && (
-            <div className="dash-card p-5 space-y-2">
-              <p className="text-xs font-mono uppercase text-stale">
-                RL Reward / Penalty Loop
-              </p>
-              <div className="flex items-baseline justify-between">
-                <span
-                  className={`text-2xl font-black font-mono ${
-                    rlStats.total_reward >= 0 ? "text-leaf2" : "text-danger2"
-                  }`}
-                >
-                  {rlStats.total_reward >= 0
-                    ? `+${rlStats.total_reward.toFixed(2)} pts`
-                    : `${rlStats.total_reward.toFixed(2)} pts`}
-                </span>
-                <span className="text-xs font-mono text-stale">
-                  Avg Brier: {rlStats.avg_brier.toFixed(4)} · {rlStats.teams_adjusted} teams adjusted
-                </span>
-              </div>
+      {/* Visual Accuracy Trend & Calibration Charts */}
+      {trendPoints.length >= 2 && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="dash-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-stale">
+                Cumulative Accuracy Trend
+              </h2>
+              <span className="text-xs font-mono text-leaf2 font-bold">
+                {trendPoints[trendPoints.length - 1]?.acc.toFixed(1)}% current
+              </span>
             </div>
-          )}
+            <svg viewBox="0 0 320 110" className="w-full h-28 overflow-visible">
+              <line x1="0" y1="55" x2="320" y2="55" stroke="rgba(14,20,16,0.12)" strokeDasharray="4 4" />
+              <polyline
+                fill="none"
+                stroke="#129456"
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                points={trendPoints
+                  .map((pt, i) => {
+                    const x = (i / Math.max(trendPoints.length - 1, 1)) * 316 + 2;
+                    const y = 104 - (Math.min(100, Math.max(0, pt.acc)) / 100) * 98;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                  })
+                  .join(" ")}
+              />
+            </svg>
+            <div className="flex justify-between text-[11px] font-mono text-stale">
+              <span>Match #1</span>
+              <span>50% baseline</span>
+              <span>Match #{trendPoints.length}</span>
+            </div>
+          </div>
 
-          {betSummary && (
-            <div className="dash-card p-5 space-y-2">
-              <p className="text-xs font-mono uppercase text-stale">
-                Personal Bet Log ({betSummary.total_bets} picks)
-              </p>
-              <div className="flex items-baseline justify-between">
-                <span
-                  className={`text-2xl font-black font-mono ${
-                    betSummary.profit >= 0 ? "text-leaf2" : "text-danger2"
-                  }`}
-                >
-                  {betSummary.profit >= 0
-                    ? `+${betSummary.profit.toFixed(2)}`
-                    : betSummary.profit.toFixed(2)}{" "}
-                  ({betSummary.roi >= 0 ? `+${betSummary.roi}%` : `${betSummary.roi}%`} ROI)
-                </span>
-                <span className="text-xs font-mono text-stale">
-                  {betSummary.won_bets}/{betSummary.settled_bets} settled won
-                </span>
-              </div>
+          <div className="dash-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-stale">
+                Confidence Calibration (Predicted vs Actual)
+              </h2>
+              <span className="text-xs font-mono text-stale">By top-pick bucket</span>
             </div>
-          )}
+            <div className="space-y-2.5">
+              {calibrationBuckets.map((b) => (
+                <div key={b.label} className="space-y-1">
+                  <div className="flex justify-between text-xs font-mono">
+                    <span className="text-chalk font-semibold">
+                      {b.label} <span className="text-stale font-normal">(n={b.count})</span>
+                    </span>
+                    <span className="text-stale">
+                      Pred {b.predAvg.toFixed(0)}% · Actual{" "}
+                      <strong className="text-leaf2">{b.count > 0 ? `${b.actualRate.toFixed(0)}%` : "—"}</strong>
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-ink overflow-hidden relative">
+                    <div
+                      className="h-full bg-leaf rounded-full"
+                      style={{ width: `${b.count > 0 ? Math.min(100, b.actualRate) : 0}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Personal Bet Log Summary */}
+      {betSummary && betSummary.total_bets > 0 && (
+        <div className="dash-card p-5 space-y-2">
+          <p className="text-xs font-mono uppercase text-stale">
+            Personal Bet Log ({betSummary.total_bets} picks)
+          </p>
+          <div className="flex items-baseline justify-between">
+            <span
+              className={`text-2xl font-black font-mono ${
+                betSummary.profit >= 0 ? "text-leaf2" : "text-danger2"
+              }`}
+            >
+              {betSummary.profit >= 0
+                ? `+${betSummary.profit.toFixed(2)}`
+                : betSummary.profit.toFixed(2)}{" "}
+              ({betSummary.roi >= 0 ? `+${betSummary.roi}%` : `${betSummary.roi}%`} ROI)
+            </span>
+            <span className="text-xs font-mono text-stale">
+              {betSummary.won_bets}/{betSummary.settled_bets} settled won
+            </span>
+          </div>
         </div>
       )}
 
@@ -326,11 +409,7 @@ export function TrackRecordClient({
                           {r.home_team_name} vs {r.away_team_name}
                         </Link>
                         <p className="text-xs font-mono text-stale">
-                          {new Date(r.match_date).toLocaleDateString("en-GB", {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                          })}
+                          {formatISTShortDate(r.match_date)}
                         </p>
                       </td>
                       <td className="px-4 py-3 text-xs text-stale">{r.competition}</td>

@@ -5,10 +5,8 @@ import { usePathname } from "next/navigation";
 import type { HubSummary } from "@/lib/queries";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Matchday" },
-  { href: "/track-record", label: "Track Record" },
-  { href: "/pipeline", label: "Pipeline" },
-  { href: "/methodology", label: "Methodology" },
+  { href: "/", label: "Matchday Picks" },
+  { href: "/track-record", label: "Results & ROI" },
 ];
 
 export function AppShell({
@@ -64,15 +62,22 @@ export function AppShell({
             {summary && (
               <div className="hidden md:flex items-center gap-2 text-xs font-mono px-3 py-1.5 rounded-full bg-ink border border-ghostline text-stale">
                 <span className="h-2 w-2 rounded-full bg-leaf" />
-                <span>{summary.scheduled_count} fixtures</span>
+                <span>{summary.scheduled_count} upcoming</span>
                 <span className="opacity-40">·</span>
                 <span className="text-chalk font-semibold">
                   {summary.total_tracked > 0
-                    ? `${summary.accuracy}% (${summary.correct_tracked}/${summary.total_tracked})`
-                    : "No tracked results yet"}
+                    ? `${summary.accuracy}% Hit Rate (${summary.correct_tracked}/${summary.total_tracked})`
+                    : "Verified Results"}
                 </span>
               </div>
             )}
+            <Link
+              href="/pipeline"
+              className="text-xs font-mono text-stale hover:text-chalk px-2 py-1 rounded-md hover:bg-ink transition-colors"
+              title="Data sync & internal settings"
+            >
+              Sync
+            </Link>
           </div>
         </div>
 

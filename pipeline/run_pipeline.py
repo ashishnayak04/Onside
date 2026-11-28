@@ -274,14 +274,24 @@ def step_predict_and_write(fixtures_with_features: list[dict]) -> int:
 
     player_count = 0
     if preds_without_players:
-        try:
-            understat_players = fetch_players(season_year)
-            player_index = sync_players(understat_players)
-            player_count = write_props_for_predictions(
-                understat_players, preds_without_players,
-                player_index=player_index)
-        except Exception as exc:
-            log.error("Player props (xG-share) generation failed: %s", exc)
+        understat_players = None
+        for yr in (season_year, season_year - 1, season_year - 2):
+            try:
+                understat_players = fetch_players(yr)
+                if understat_players:
+                    if yr != season_year:
+                        log.info("Using Understat %d/%d player shares as fallback", yr, yr + 1)
+                    break
+            except Exception as exc:
+                log.warning("Understat %d/%d unavailable: %s", yr, yr + 1, exc)
+        if understat_players:
+            try:
+                player_index = sync_players(understat_players)
+                player_count = write_props_for_predictions(
+                    understat_players, preds_without_players,
+                    player_index=player_index)
+            except Exception as exc:
+                log.error("Player props (xG-share) sync failed: %s", exc)
 
     log.info("Added player predictions for %d matches", player_count)
     return count

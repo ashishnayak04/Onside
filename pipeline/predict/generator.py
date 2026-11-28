@@ -66,6 +66,15 @@ def most_likely_score(lam: float, mu: float, max_goals: int = 8) -> tuple[int, i
     return int(hg), int(ag), float(p[hg, ag])
 
 
+def score_grid(lam: float, mu: float, max_show: int = 4) -> list[list[float]]:
+    """Return (max_show+1)x(max_show+1) probability grid for 0..max_show goals."""
+    p = _poisson_matrix(lam, mu, max_goals=8)
+    return [
+        [round(float(p[i, j]), 4) for j in range(max_show + 1)]
+        for i in range(max_show + 1)
+    ]
+
+
 def secondary_markets(lam: float, mu: float, p_home: float, p_draw: float, p_away: float, max_goals: int = 8) -> dict[str, float]:
     """Compute Over/Under 2.5, BTTS, and Double Chance probabilities."""
     p = _poisson_matrix(lam, mu, max_goals)
@@ -316,6 +325,7 @@ def generate(features_by_match: dict[str, dict] | None = None) -> int:
                 confidence = float(max(p_home, p_draw, p_away))
                 ml_hg, ml_ag, ml_prob = most_likely_score(lam, mu)
                 mkts = secondary_markets(lam, mu, p_home, p_draw, p_away)
+                grid = score_grid(lam, mu, max_show=4)
 
                 engineered = (features_by_match or {}).get(str(fx["id"]))
                 snapshot = {
@@ -331,6 +341,7 @@ def generate(features_by_match: dict[str, dict] | None = None) -> int:
                     },
                     "most_likely_score": [ml_hg, ml_ag],
                     "most_likely_score_prob": round(ml_prob, 4),
+                    "score_matrix": grid,
                     "markets": mkts,
                     "fair_odds": {
                         "home": round(1.0 / max(p_home, 1e-4), 2),

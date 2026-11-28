@@ -87,6 +87,7 @@ export interface FeatureSnapshot {
   rl_adjustment?: { home_mult: number; away_mult: number };
   most_likely_score?: [number, number];
   most_likely_score_prob?: number;
+  score_matrix?: number[][];
   markets?: {
     over_2_5: number;
     under_2_5: number;
@@ -344,9 +345,11 @@ export async function getMatchDetail(id: string) {
         match_date: String(match.match_date),
         status: String(match.status),
         venue: match.venue ? String(match.venue) : null,
+        home_team_id: String(match.home_team_id),
         home_team_name: String(match.home_team_name ?? "TBD"),
         home_short: match.home_short ? String(match.home_short) : null,
         home_logo: match.home_logo ? String(match.home_logo) : null,
+        away_team_id: String(match.away_team_id),
         away_team_name: String(match.away_team_name ?? "TBD"),
         away_short: match.away_short ? String(match.away_short) : null,
         away_logo: match.away_logo ? String(match.away_logo) : null,

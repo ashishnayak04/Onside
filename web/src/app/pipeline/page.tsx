@@ -2,6 +2,7 @@ import { AppShell } from "@/components/AppShell";
 import { PipelineTriggerButton } from "@/components/PipelineTriggerButton";
 import { query, queryOne } from "@/lib/db";
 import { getHubSummary, getRLStats } from "@/lib/queries";
+import { formatISTDateTime } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -118,14 +119,7 @@ export default async function PipelineStatusPage() {
                     {runs.map((r, i) => (
                       <tr key={String(r.id)} className={i % 2 === 0 ? "bg-panel" : "bg-ink/40"}>
                         <td className="px-4 py-3 font-mono text-xs text-chalk">
-                          {r.started_at
-                            ? new Date(String(r.started_at)).toLocaleString("en-GB", {
-                                day: "numeric",
-                                month: "short",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })
-                            : "—"}
+                          {r.started_at ? formatISTDateTime(String(r.started_at)) : "—"}
                         </td>
                         <td className="px-4 py-3">
                           <span

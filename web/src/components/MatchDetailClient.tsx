@@ -9,6 +9,8 @@ import type {
   PlayerPropRow,
 } from "@/lib/queries";
 import { TeamLogo } from "@/components/TeamLogo";
+import { TeamDrawer } from "@/components/TeamDrawer";
+import { formatISTDateTime } from "@/lib/time";
 
 interface MatchData {
   id: string;
@@ -17,9 +19,11 @@ interface MatchData {
   match_date: string;
   status: string;
   venue: string | null;
+  home_team_id: string;
   home_team_name: string;
   home_short: string | null;
   home_logo: string | null;
+  away_team_id: string;
   away_team_name: string;
   away_short: string | null;
   away_logo: string | null;
@@ -114,6 +118,7 @@ export function MatchDetailClient({
   const [oddsH, setOddsH] = useState(match.odds_home?.toString() ?? "");
   const [oddsD, setOddsD] = useState(match.odds_draw?.toString() ?? "");
   const [oddsA, setOddsA] = useState(match.odds_away?.toString() ?? "");
+  const [bankroll, setBankroll] = useState("10000");
   const [savingOdds, setSavingOdds] = useState(false);
   const [oddsMessage, setOddsMessage] = useState<string | null>(null);
 
@@ -137,6 +142,7 @@ export function MatchDetailClient({
   const [teamFilter, setTeamFilter] = useState<"all" | "home" | "away">("all");
   const [posFilter, setPosFilter] = useState<string>("All");
   const [propSort, setPropSort] = useState<"goal" | "assist" | "sot">("goal");
+  const [drawerTeamId, setDrawerTeamId] = useState<string | null>(null);
 
   const snapshot = prediction?.feature_snapshot ?? null;
   const explain = synthesizeExplain(snapshot);
@@ -159,6 +165,15 @@ export function MatchDetailClient({
     const mktD = (1 / d) / invSum;
     const mktA = (1 / a) / invSum;
     const overround = (invSum - 1) * 100;
+    const br = parseFloat(bankroll) || 0;
+    const kellyStake = (prob: number, decOdd: number) => {
+      const b = decOdd - 1;
+      if (b <= 0) return 0;
+      const fullK = (prob * decOdd - 1) / b;
+      if (fullK <= 0) return 0;
+      const quarterK = Math.min(0.05, fullK * 0.25);
+      return Math.round(br * quarterK);
+    };
     return {
       overround,
       rows: [
@@ -170,6 +185,7 @@ export function MatchDetailClient({
           bookOdd: h,
           fairOdd: 1 / Math.max(prediction.home_win_prob, 1e-4),
           edge: (prediction.home_win_prob - mktH) * 100,
+          suggestedStake: kellyStake(prediction.home_win_prob, h),
         },
         {
           label: "Draw",
@@ -179,6 +195,7 @@ export function MatchDetailClient({
           bookOdd: d,
           fairOdd: 1 / Math.max(prediction.draw_prob, 1e-4),
           edge: (prediction.draw_prob - mktD) * 100,
+          suggestedStake: kellyStake(prediction.draw_prob, d),
         },
         {
           label: match.away_team_name,
@@ -188,10 +205,11 @@ export function MatchDetailClient({
           bookOdd: a,
           fairOdd: 1 / Math.max(prediction.away_win_prob, 1e-4),
           edge: (prediction.away_win_prob - mktA) * 100,
+          suggestedStake: kellyStake(prediction.away_win_prob, a),
         },
       ],
     };
-  }, [oddsH, oddsD, oddsA, prediction, match.home_team_name, match.away_team_name]);
+  }, [oddsH, oddsD, oddsA, bankroll, prediction, match.home_team_name, match.away_team_name]);
 
   async function handleSaveOdds(e: React.FormEvent) {
     e.preventDefault();
@@ -302,23 +320,20 @@ export function MatchDetailClient({
             {match.competition}
           </span>
           <span className="text-xs font-mono text-stale">
-            {new Date(match.match_date).toLocaleDateString("en-GB", {
-              weekday: "short",
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
+            {formatISTDateTime(match.match_date)}
             {match.venue ? ` · ${match.venue}` : ""}
           </span>
         </div>
 
         <div className="px-6 py-8 flex flex-col sm:flex-row items-center justify-center gap-6">
-          <div className="flex-1 flex flex-col sm:flex-row items-center sm:justify-end gap-4 text-center sm:text-right">
+          <button
+            type="button"
+            onClick={() => setDrawerTeamId(match.home_team_id)}
+            className="flex-1 flex flex-col sm:flex-row items-center sm:justify-end gap-4 text-center sm:text-right group cursor-pointer"
+          >
             <div>
-              <p className="text-xs font-mono uppercase text-stale mb-1">Home</p>
-              <h1 className="text-2xl sm:text-3xl font-black text-chalk">
+              <p className="text-xs font-mono uppercase text-stale mb-1">Home · View Form</p>
+              <h1 className="text-2xl sm:text-3xl font-black text-chalk group-hover:text-leaf2 transition-colors">
                 {match.home_team_name}
               </h1>
               {match.home_score !== null && (
@@ -331,13 +346,17 @@ export function MatchDetailClient({
               shortName={match.home_short}
               size="lg"
             />
-          </div>
+          </button>
 
           <div className="px-4 py-2 rounded-xl bg-ink border border-ghostline font-mono text-sm font-bold text-stale">
             {match.status === "finished" ? "FT" : "VS"}
           </div>
 
-          <div className="flex-1 flex flex-col-reverse sm:flex-row items-center sm:justify-start gap-4 text-center sm:text-left">
+          <button
+            type="button"
+            onClick={() => setDrawerTeamId(match.away_team_id)}
+            className="flex-1 flex flex-col-reverse sm:flex-row items-center sm:justify-start gap-4 text-center sm:text-left group cursor-pointer"
+          >
             <TeamLogo
               src={match.away_logo}
               name={match.away_team_name}
@@ -345,15 +364,15 @@ export function MatchDetailClient({
               size="lg"
             />
             <div>
-              <p className="text-xs font-mono uppercase text-stale mb-1">Away</p>
-              <h1 className="text-2xl sm:text-3xl font-black text-chalk">
+              <p className="text-xs font-mono uppercase text-stale mb-1">Away · View Form</p>
+              <h1 className="text-2xl sm:text-3xl font-black text-chalk group-hover:text-leaf2 transition-colors">
                 {match.away_team_name}
               </h1>
               {match.away_score !== null && (
                 <p className="text-4xl font-black text-leaf2 mt-2">{match.away_score}</p>
               )}
             </div>
-          </div>
+          </button>
         </div>
       </div>
 
@@ -366,17 +385,68 @@ export function MatchDetailClient({
         </div>
       ) : (
         <>
+          {/* Bettor Verdict Banner */}
+          <div className="dash-card p-5 sm:p-6 bg-gradient-to-r from-forest/60 via-panel to-panel border-forest2 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-leaf2">
+                Match Verdict & Best Angles
+              </span>
+              <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-panel border border-forest2 text-chalk">
+                {Math.round(prediction.confidence * 100) >= 58
+                  ? "Strong Lean"
+                  : Math.round(prediction.confidence * 100) >= 45
+                  ? "Moderate Lean"
+                  : "Tight / High Risk"}
+              </span>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-xl sm:text-2xl font-black text-chalk">
+                  {prediction.predicted_outcome === "home_win"
+                    ? `Back ${match.home_team_name} to Win`
+                    : prediction.predicted_outcome === "away_win"
+                    ? `Back ${match.away_team_name} to Win`
+                    : "Back the Draw"}
+                </p>
+                <p className="text-xs text-stale mt-0.5">
+                  {Math.round(prediction.confidence * 100)}% win chance · Fair odds{" "}
+                  <strong className="text-chalk">
+                    @{fairOdd(prediction.confidence)}
+                  </strong>{" "}
+                  (take anything higher for positive value)
+                </p>
+              </div>
+
+              {snapshot?.markets && (
+                <div className="flex flex-wrap gap-2 text-xs font-mono">
+                  <span className="px-2.5 py-1 rounded-lg bg-panel border border-ghostline text-chalk">
+                    Safe:{" "}
+                    <strong>
+                      {snapshot.markets.dc_1x >= snapshot.markets.dc_x2
+                        ? `1X (${Math.round(snapshot.markets.dc_1x * 100)}%)`
+                        : `X2 (${Math.round(snapshot.markets.dc_x2 * 100)}%)`}
+                    </strong>
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-panel border border-ghostline text-chalk">
+                    Goals:{" "}
+                    <strong>
+                      {snapshot.markets.over_2_5 >= 0.5
+                        ? `Over 2.5 (${Math.round(snapshot.markets.over_2_5 * 100)}%)`
+                        : `Under 2.5 (${Math.round(snapshot.markets.under_2_5 * 100)}%)`}
+                    </strong>
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* 1X2 Probabilities & Scoreline */}
           <div className="dash-card p-5 sm:p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-stale">
-                Match Outcome Projection
+                Win / Draw / Away Breakdown
               </h2>
-              {prediction.model_version && (
-                <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-ink border border-ghostline text-stale">
-                  {prediction.model_version}
-                </span>
-              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -472,29 +542,17 @@ export function MatchDetailClient({
                 </p>
               </div>
             </div>
-
-            {snapshot?.rl_adjustment && (
-              <div className="text-xs font-mono text-stale pt-2 border-t border-ghostline flex flex-wrap items-center gap-3">
-                <span>RL Team Multipliers:</span>
-                <span>
-                  {match.home_team_name} <strong className="text-chalk">{snapshot.rl_adjustment.home_mult.toFixed(2)}×</strong>
-                </span>
-                <span>
-                  {match.away_team_name} <strong className="text-chalk">{snapshot.rl_adjustment.away_mult.toFixed(2)}×</strong>
-                </span>
-              </div>
-            )}
           </div>
 
-          {/* Secondary Markets: O/U 2.5, BTTS, Double Chance */}
+          {/* Goals & Double Chance Markets */}
           {snapshot?.markets && (
             <div className="dash-card p-5 sm:p-6 space-y-4">
               <div>
                 <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-stale">
-                  Secondary Markets (Poisson Matrix)
+                  Goals & Double Chance Markets
                 </h2>
                 <p className="text-xs text-stale mt-0.5">
-                  Derived from the calibrated goal-expectation matrix (λ={snapshot.lambda?.toFixed(2)}, μ={snapshot.mu?.toFixed(2)}).
+                  Fair probabilities and minimum odds needed to beat the market.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -555,6 +613,75 @@ export function MatchDetailClient({
             </div>
           )}
 
+          {/* Correct Score Probability Heatmap (0-0 to 4-4) */}
+          {snapshot?.score_matrix && snapshot.score_matrix.length > 0 && (
+            <div className="dash-card p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-stale">
+                    Correct Score Heatmap
+                  </h2>
+                  <p className="text-xs text-stale mt-0.5">
+                    Rows = {match.home_team_name} goals · Columns = {match.away_team_name} goals
+                  </p>
+                </div>
+                {snapshot.most_likely_score && (
+                  <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-forest text-leaf2 font-bold">
+                    Top Score: {snapshot.most_likely_score[0]}–{snapshot.most_likely_score[1]} (
+                    {Math.round((snapshot.most_likely_score_prob ?? 0) * 100)}%)
+                  </span>
+                )}
+              </div>
+
+              <div className="table-scroll">
+                <table className="w-full text-xs font-mono border-collapse" style={{ minWidth: "360px" }}>
+                  <thead>
+                    <tr>
+                      <th className="p-2 text-left text-stale">H \ A</th>
+                      {[0, 1, 2, 3, 4].map((ag) => (
+                        <th key={ag} className="p-2 text-center text-stale">
+                          {ag}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {snapshot.score_matrix.map((row, hg) => (
+                      <tr key={hg}>
+                        <td className="p-2 font-bold text-stale">{hg}</td>
+                        {row.map((prob, ag) => {
+                          const pct = prob * 100;
+                          const isModal =
+                            snapshot.most_likely_score &&
+                            snapshot.most_likely_score[0] === hg &&
+                            snapshot.most_likely_score[1] === ag;
+                          const alpha = Math.min(0.85, Math.max(0.05, prob * 5.5));
+                          return (
+                            <td key={ag} className="p-1">
+                              <div
+                                className={`rounded-lg py-2 px-1 text-center border ${
+                                  isModal
+                                    ? "border-leaf2 ring-2 ring-leaf/30 font-black text-chalk"
+                                    : "border-ghostline/60 text-chalk"
+                                }`}
+                                style={{
+                                  backgroundColor: `rgba(18, 148, 86, ${alpha.toFixed(2)})`,
+                                  color: alpha > 0.48 ? "#FFFFFF" : undefined,
+                                }}
+                              >
+                                {pct.toFixed(1)}%
+                              </div>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Bookmaker Odds vs Model (Value / Edge) */}
           <div className="dash-card p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -573,7 +700,7 @@ export function MatchDetailClient({
               )}
             </div>
 
-            <form onSubmit={handleSaveOdds} className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
+            <form onSubmit={handleSaveOdds} className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
               <div>
                 <label className="block text-xs font-mono text-stale mb-1">Home (1)</label>
                 <input
@@ -610,10 +737,21 @@ export function MatchDetailClient({
                   className="w-full text-sm font-mono"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-mono text-stale mb-1">Bankroll</label>
+                <input
+                  type="number"
+                  step="100"
+                  min="10"
+                  value={bankroll}
+                  onChange={(e) => setBankroll(e.target.value)}
+                  className="w-full text-sm font-mono"
+                />
+              </div>
               <button
                 type="submit"
                 disabled={savingOdds}
-                className="px-4 py-2 rounded-lg bg-chalk text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-chalk text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer col-span-2 sm:col-span-1"
               >
                 {savingOdds ? "Saving..." : "Save Odds"}
               </button>
@@ -629,10 +767,11 @@ export function MatchDetailClient({
                     <tr className="border-b border-ghostline text-left text-xs font-mono uppercase text-stale">
                       <th className="py-2 pr-4">Outcome</th>
                       <th className="py-2 px-3">Book Odds</th>
-                      <th className="py-2 px-3">Market % (De-vig)</th>
-                      <th className="py-2 px-3">Model %</th>
+                      <th className="py-2 px-3">Book %</th>
+                      <th className="py-2 px-3">Our %</th>
                       <th className="py-2 px-3">Fair Odds</th>
-                      <th className="py-2 pl-3 text-right">Edge</th>
+                      <th className="py-2 px-3 text-right">Value Edge</th>
+                      <th className="py-2 pl-3 text-right">Suggested Stake</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -643,10 +782,13 @@ export function MatchDetailClient({
                         <td className="py-2.5 px-3 font-mono text-stale">{r.mktProb.toFixed(1)}%</td>
                         <td className="py-2.5 px-3 font-mono font-bold text-chalk">{r.modelProb.toFixed(1)}%</td>
                         <td className="py-2.5 px-3 font-mono text-stale">{r.fairOdd.toFixed(2)}</td>
-                        <td className="py-2.5 pl-3 text-right font-mono font-bold">
+                        <td className="py-2.5 px-3 text-right font-mono font-bold">
                           <span className={r.edge > 0 ? "text-leaf2" : "text-danger2"}>
                             {r.edge > 0 ? `+${r.edge.toFixed(1)}%` : `${r.edge.toFixed(1)}%`}
                           </span>
+                        </td>
+                        <td className="py-2.5 pl-3 text-right font-mono font-bold text-chalk">
+                          {r.suggestedStake > 0 ? r.suggestedStake : "Pass"}
                         </td>
                       </tr>
                     ))}
@@ -768,10 +910,10 @@ export function MatchDetailClient({
             <div className="dash-card p-5 sm:p-6 space-y-6">
               <div>
                 <h2 className="text-sm font-mono font-bold uppercase tracking-wider text-stale">
-                  Why This Prediction?
+                  Match Insights & Form
                 </h2>
                 <p className="text-xs text-stale mt-0.5">
-                  Underlying rolling form, venue splits, rest days, and head-to-head stats driving the model.
+                  Recent form, home/away splits, rest days, and head-to-head history behind this call.
                 </p>
               </div>
 
@@ -976,6 +1118,7 @@ export function MatchDetailClient({
           </div>
         </>
       )}
+      <TeamDrawer teamId={drawerTeamId} onClose={() => setDrawerTeamId(null)} />
     </div>
   );
 }
