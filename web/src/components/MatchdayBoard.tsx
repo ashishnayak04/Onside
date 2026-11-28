@@ -211,6 +211,7 @@ export function MatchdayBoard({
               <Link
                 key={`top-${f.id}`}
                 href={`/matches/${f.id}`}
+                prefetch={false}
                 className="dash-card dash-card-hover p-4 bg-gradient-to-br from-forest/40 via-panel to-panel border-forest2/70 flex flex-col justify-between gap-3"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -405,6 +406,7 @@ export function MatchdayBoard({
                     <Link
                       key={f.id}
                       href={`/matches/${f.id}`}
+                      prefetch={false}
                       className="dash-card dash-card-hover p-4 sm:p-5 flex flex-col justify-between gap-4"
                     >
                       {/* Card Top */}
