@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { FixtureWithPrediction, HubSummary } from "@/lib/queries";
 import { TeamLogo } from "@/components/TeamLogo";
 import { getOneLineSuggestion } from "@/lib/suggestion";
+import { COMP_THEMES, getCompThemeId } from "@/lib/theme";
 import {
   formatISTDateKey,
   formatISTDayHeading,
@@ -13,29 +14,31 @@ import {
 } from "@/lib/time";
 
 function CompBadge({ competition }: { competition: string }) {
-  const lower = competition.toLowerCase();
-  const isLaLiga = lower.includes("la liga") || lower.includes("laliga");
-  const isUCL = lower.includes("ucl") || lower.includes("champions");
-  const cls = isLaLiga
-    ? "comp-badge comp-badge-laliga"
-    : isUCL
-    ? "comp-badge comp-badge-ucl"
-    : "comp-badge comp-badge-default";
-  return <span className={cls}>{isUCL ? "UCL" : competition || "—"}</span>;
+  const theme = getCompThemeId(competition);
+  const cls =
+    theme === "laliga"
+      ? "comp-badge comp-badge-laliga"
+      : theme === "ucl"
+      ? "comp-badge comp-badge-ucl"
+      : theme === "epl"
+      ? "comp-badge comp-badge-epl"
+      : "comp-badge comp-badge-default";
+  const label = theme === "ucl" ? "UCL" : theme === "epl" ? "Premier League" : competition || "—";
+  return <span className={cls}>{label}</span>;
 }
 
 function StrengthBadge({ confidence }: { confidence: number | null }) {
   if (confidence === null) return null;
   const pct = Math.round(confidence * 100);
   const tier =
-    pct >= 58
-      ? { label: "STRONG", cls: "bg-forest text-leaf2 border-forest2" }
-      : pct >= 45
+    pct >= 60
+      ? { label: "SAFE", cls: "bg-forest text-leaf2 border-forest2" }
+      : pct >= 48
       ? { label: "LEAN", cls: "bg-amber-50 text-flame border-amber-200" }
-      : { label: "TOSS-UP", cls: "bg-red-50 text-danger2 border-red-200" };
+      : { label: "RISKY", cls: "bg-red-50 text-danger2 border-red-200" };
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border ${tier.cls}`}
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border tabular-nums ${tier.cls}`}
     >
       {tier.label} {pct}%
     </span>
@@ -48,8 +51,14 @@ function pickLabel(f: FixtureWithPrediction): string {
   return "Draw";
 }
 
-const COMP_FILTERS = ["All", "La Liga", "UCL"] as const;
-type CompFilter = (typeof COMP_FILTERS)[number];
+const COMP_TABS = [
+  { id: "All", label: "All Leagues", theme: COMP_THEMES.default },
+  { id: "La Liga", label: "La Liga", theme: COMP_THEMES.laliga },
+  { id: "UCL", label: "Champions League", theme: COMP_THEMES.ucl },
+  { id: "Premier League", label: "Premier League", theme: COMP_THEMES.epl },
+] as const;
+
+type CompFilter = (typeof COMP_TABS)[number]["id"];
 const DATE_PRESETS = [
   { id: "all", label: "All Dates" },
   { id: "today", label: "Today" },
@@ -77,6 +86,8 @@ export function MatchdayBoard({
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortBy>("kickoff");
 
+  const activeTheme = COMP_THEMES[getCompThemeId(compFilter)];
+
   async function handleLoadAll() {
     setLoadingAll(true);
     try {
@@ -102,9 +113,10 @@ export function MatchdayBoard({
 
     let list = fixtures.filter((f) => {
       if (compFilter !== "All") {
-        const c = f.competition.toLowerCase();
-        if (compFilter === "La Liga" && !c.includes("la liga") && !c.includes("laliga")) return false;
-        if (compFilter === "UCL" && !c.includes("ucl") && !c.includes("champions")) return false;
+        const t = getCompThemeId(f.competition);
+        if (compFilter === "La Liga" && t !== "laliga") return false;
+        if (compFilter === "UCL" && t !== "ucl") return false;
+        if (compFilter === "Premier League" && t !== "epl") return false;
       }
       if (customDate) {
         if (formatISTDateKey(f.match_date) !== customDate) return false;
@@ -152,48 +164,79 @@ export function MatchdayBoard({
 
   const topPredictions = useMemo(() => {
     const horizon = Date.now() + 7 * 86400000;
-    const near = fixtures.filter(
+    const scoped = fixtures.filter((f) => {
+      if (compFilter === "All") return true;
+      return getCompThemeId(f.competition) === getCompThemeId(compFilter);
+    });
+    const near = scoped.filter(
       (f) => f.confidence !== null && new Date(f.match_date).getTime() <= horizon
     );
-    const pool = near.length >= 3 ? near : fixtures.filter((f) => f.confidence !== null);
+    const pool = near.length >= 3 ? near : scoped.filter((f) => f.confidence !== null);
     return [...pool]
       .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
       .slice(0, 3);
-  }, [fixtures]);
+  }, [fixtures, compFilter]);
 
   return (
     <div className="space-y-6">
-      {/* Page Header & KPI Strip */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-mono uppercase tracking-wider text-leaf2 font-semibold mb-1">
-            La Liga & UEFA Champions League
-          </p>
-          <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-chalk">
-            Matchday Predictions<span className="text-ember">.</span>
-          </h1>
-          <p className="text-sm text-stale mt-1">
-            Data-backed match outcome forecasts, projected scorelines, and the exact stats behind every call.
-          </p>
+      {/* Dynamic Competition-Themed Broadcast Hero */}
+      <div className={`rounded-2xl p-6 sm:p-8 shadow-lg transition-all duration-300 ${activeTheme.heroClass}`}>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2">
+            <span className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono font-bold uppercase tracking-wider ${activeTheme.badgeClass}`}>
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: activeTheme.dotColor }} />
+              {activeTheme.label}
+            </span>
+            <h1 className={`text-3xl sm:text-4xl font-black tracking-tight ${activeTheme.heroTextClass}`}>
+              Matchday Predictions<span className={activeTheme.accentTextClass}>.</span>
+            </h1>
+            <p className={`text-sm max-w-xl ${activeTheme.heroSubClass}`}>
+              {activeTheme.tagline} — match verdicts, safe calls, and the exact form & xG stats behind every prediction.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 shrink-0">
+            <div className="rounded-xl px-4 py-3 bg-white/10 backdrop-blur border border-white/15">
+              <p className="text-[10px] font-mono uppercase text-white/70">Upcoming</p>
+              <p className="text-xl font-black text-white tabular-nums">{summary.scheduled_count}</p>
+            </div>
+            <div className="rounded-xl px-4 py-3 bg-white/10 backdrop-blur border border-white/15">
+              <p className="text-[10px] font-mono uppercase text-white/70">Accuracy</p>
+              <p className={`text-xl font-black tabular-nums ${activeTheme.accentTextClass}`}>
+                {summary.total_tracked > 0 ? `${summary.accuracy}%` : "—"}
+              </p>
+            </div>
+            <div className="rounded-xl px-4 py-3 bg-white/10 backdrop-blur border border-white/15">
+              <p className="text-[10px] font-mono uppercase text-white/70">Synced</p>
+              <p className="text-sm font-mono font-bold text-white mt-0.5">
+                {summary.last_run_at ? formatISTShortDate(summary.last_run_at) : "Today"}
+              </p>
+            </div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 shrink-0">
-          <div className="dash-card px-4 py-3">
-            <p className="text-[11px] font-mono uppercase text-stale">Upcoming</p>
-            <p className="text-xl font-black text-chalk">{summary.scheduled_count}</p>
-          </div>
-          <div className="dash-card px-4 py-3">
-            <p className="text-[11px] font-mono uppercase text-stale">Accuracy</p>
-            <p className="text-xl font-black text-leaf2">
-              {summary.total_tracked > 0 ? `${summary.accuracy}%` : "—"}
-            </p>
-          </div>
-          <div className="dash-card px-4 py-3 col-span-2 sm:col-span-1">
-            <p className="text-[11px] font-mono uppercase text-stale">Updated</p>
-            <p className="text-sm font-mono font-bold text-chalk mt-0.5">
-              {summary.last_run_at ? formatISTShortDate(summary.last_run_at) : "Today"}
-            </p>
-          </div>
+        {/* Branded Competition Switcher */}
+        <div className="flex items-center gap-2 flex-wrap mt-6 pt-5 border-t border-white/10">
+          {COMP_TABS.map((tab) => {
+            const isSelected = compFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setCompFilter(tab.id)}
+                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  isSelected
+                    ? "bg-white text-chalk shadow-sm"
+                    : "bg-white/10 text-white/80 hover:bg-white/20 hover:text-white"
+                }`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: tab.theme.dotColor }}
+                />
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -201,7 +244,7 @@ export function MatchdayBoard({
       {topPredictions.length > 0 && (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between px-1">
-            <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-leaf2">
+            <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-stale">
               Highest-Confidence Calls (Next 7 Days)
             </h2>
             <span className="text-xs font-mono text-stale">Click any match for full reasoning</span>
@@ -212,7 +255,7 @@ export function MatchdayBoard({
                 key={`top-${f.id}`}
                 href={`/matches/${f.id}`}
                 prefetch={false}
-                className="dash-card dash-card-hover p-4 bg-gradient-to-br from-forest/40 via-panel to-panel border-forest2/70 flex flex-col justify-between gap-3"
+                className="dash-card dash-card-hover p-4 flex flex-col justify-between gap-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -224,24 +267,23 @@ export function MatchdayBoard({
                   <StrengthBadge confidence={f.confidence} />
                 </div>
 
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center justify-between gap-2 py-1">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     <TeamLogo src={f.home_logo} name={f.home_team_name} shortName={f.home_short} size="sm" />
-                    <span className="text-sm font-bold text-chalk truncate">{f.home_team_name}</span>
+                    <span className="text-sm font-bold text-chalk truncate">{f.home_short || f.home_team_name}</span>
                   </div>
-                  <div className="flex items-center gap-2 min-w-0">
+                  <span className="px-2 py-0.5 rounded bg-ink border border-ghostline font-mono text-xs font-black text-chalk tabular-nums shrink-0">
+                    {f.most_likely_score ? `${f.most_likely_score[0]}–${f.most_likely_score[1]}` : "VS"}
+                  </span>
+                  <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
+                    <span className="text-sm font-bold text-chalk truncate">{f.away_short || f.away_team_name}</span>
                     <TeamLogo src={f.away_logo} name={f.away_team_name} shortName={f.away_short} size="sm" />
-                    <span className="text-sm font-bold text-chalk truncate">{f.away_team_name}</span>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-ghostline text-xs font-mono gap-2">
+                <div className="flex items-center justify-between pt-2 border-t border-ghostline text-xs font-mono">
                   <span className="font-bold text-leaf2 truncate">Call: {pickLabel(f)}</span>
-                  {f.most_likely_score && (
-                    <span className="text-stale shrink-0">
-                      Score {f.most_likely_score[0]}–{f.most_likely_score[1]}
-                    </span>
-                  )}
+                  <span className="text-stale">Full breakdown →</span>
                 </div>
               </Link>
             ))}
@@ -249,54 +291,9 @@ export function MatchdayBoard({
         </section>
       )}
 
-      {/* Filter & Search Bar */}
+      {/* Filter & Date Bar */}
       <div className="dash-card p-3 sm:p-4 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            {COMP_FILTERS.map((f) => (
-              <button
-                key={f}
-                onClick={() => setCompFilter(f)}
-                className={`filter-chip${compFilter === f ? " active" : ""}`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <select
-              value={outcomeFilter}
-              onChange={(e) => setOutcomeFilter(e.target.value as OutcomeFilter)}
-              className="text-sm font-medium"
-              aria-label="Filter by predicted outcome"
-            >
-              <option value="all">Outcome: All</option>
-              <option value="home_win">Outcome: Home Win</option>
-              <option value="draw">Outcome: Draw</option>
-              <option value="away_win">Outcome: Away Win</option>
-            </select>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search team or stadium..."
-              className="text-sm w-full sm:w-48"
-            />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortBy)}
-              className="text-sm font-medium"
-              aria-label="Sort fixtures"
-            >
-              <option value="kickoff">Sort: Kickoff</option>
-              <option value="confidence">Sort: Confidence</option>
-            </select>
-          </div>
-        </div>
-
-        {/* Date-wise Filter Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-ghostline">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-mono uppercase text-stale mr-1">Date:</span>
             {DATE_PRESETS.map((dp) => (
@@ -311,8 +308,6 @@ export function MatchdayBoard({
                 {dp.label}
               </button>
             ))}
-          </div>
-          <div className="flex items-center gap-2">
             <input
               type="date"
               value={customDate}
@@ -333,6 +328,36 @@ export function MatchdayBoard({
                 Clear
               </button>
             )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <select
+              value={outcomeFilter}
+              onChange={(e) => setOutcomeFilter(e.target.value as OutcomeFilter)}
+              className="text-xs sm:text-sm font-medium"
+              aria-label="Filter by predicted outcome"
+            >
+              <option value="all">Outcome: All</option>
+              <option value="home_win">Outcome: Home Win</option>
+              <option value="draw">Outcome: Draw</option>
+              <option value="away_win">Outcome: Away Win</option>
+            </select>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search team..."
+              className="text-xs sm:text-sm w-full sm:w-44"
+            />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortBy)}
+              className="text-xs sm:text-sm font-medium"
+              aria-label="Sort fixtures"
+            >
+              <option value="kickoff">Sort: Kickoff</option>
+              <option value="confidence">Sort: Confidence</option>
+            </select>
           </div>
         </div>
       </div>
@@ -355,12 +380,18 @@ export function MatchdayBoard({
         </div>
       </div>
 
-      {/* Fixture Cards */}
+      {/* Broadcast Split-Crest Fixture Cards */}
       {filtered.length === 0 ? (
-        <div className="dash-card p-12 text-center">
-          <p className="text-sm font-semibold text-chalk mb-1">No matching fixtures</p>
-          <p className="text-xs text-stale mb-4">
-            Try clearing your filters or picking another date.
+        <div className="dash-card p-12 text-center space-y-3">
+          <p className="text-base font-bold text-chalk">
+            {compFilter === "Premier League"
+              ? "Premier League Integration Coming Next"
+              : "No matching fixtures"}
+          </p>
+          <p className="text-xs text-stale max-w-md mx-auto">
+            {compFilter === "Premier League"
+              ? "The Premier League theme is ready—once we wire PL ingestion into the pipeline, live fixtures and predictions will appear here."
+              : "Try clearing your filters or picking another date."}
           </p>
           <button
             onClick={() => {
@@ -413,56 +444,52 @@ export function MatchdayBoard({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <CompBadge competition={f.competition} />
-                          <span className="text-xs font-mono text-stale">
+                          <span className="text-xs font-mono text-stale tabular-nums">
                             {formatISTTime(f.match_date)}
                           </span>
                         </div>
                         <StrengthBadge confidence={f.confidence} />
                       </div>
 
-                      {/* Teams & Projected Score */}
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex-1 min-w-0 space-y-1.5">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <TeamLogo
-                              src={f.home_logo}
-                              name={f.home_team_name}
-                              shortName={f.home_short}
-                              size="sm"
-                            />
-                            <p className="text-base font-bold text-chalk truncate">
-                              {f.home_team_name}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <TeamLogo
-                              src={f.away_logo}
-                              name={f.away_team_name}
-                              shortName={f.away_short}
-                              size="sm"
-                            />
-                            <p className="text-base font-bold text-chalk truncate">
-                              {f.away_team_name}
-                            </p>
-                          </div>
+                      {/* Broadcast Split-Crest Matchup */}
+                      <div className="flex items-center justify-between gap-3 py-1">
+                        <div className="flex-1 flex flex-col items-center text-center gap-1.5 min-w-0">
+                          <TeamLogo
+                            src={f.home_logo}
+                            name={f.home_team_name}
+                            shortName={f.home_short}
+                            size="md"
+                          />
+                          <p className="text-sm font-bold text-chalk leading-tight line-clamp-2">
+                            {f.home_team_name}
+                          </p>
                         </div>
 
-                        {hasPred && f.most_likely_score && (
-                          <div className="text-right shrink-0">
-                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-ink border border-ghostline font-mono text-xs">
-                              <span className="text-stale">Score</span>
-                              <span className="font-bold text-chalk">
-                                {f.most_likely_score[0]} – {f.most_likely_score[1]}
-                              </span>
-                            </div>
-                            <p className="text-[11px] font-mono text-leaf2 mt-1">
-                              Why this call →
-                            </p>
+                        <div className="flex flex-col items-center shrink-0 px-2">
+                          <div className="px-3 py-1.5 rounded-xl bg-ink border border-ghostline font-mono text-sm font-black text-chalk tabular-nums">
+                            {hasPred && f.most_likely_score
+                              ? `${f.most_likely_score[0]} – ${f.most_likely_score[1]}`
+                              : "VS"}
                           </div>
-                        )}
+                          <span className="text-[10px] font-mono uppercase text-stale mt-1">
+                            {hasPred ? "Projected" : "Kickoff"}
+                          </span>
+                        </div>
+
+                        <div className="flex-1 flex flex-col items-center text-center gap-1.5 min-w-0">
+                          <TeamLogo
+                            src={f.away_logo}
+                            name={f.away_team_name}
+                            shortName={f.away_short}
+                            size="md"
+                          />
+                          <p className="text-sm font-bold text-chalk leading-tight line-clamp-2">
+                            {f.away_team_name}
+                          </p>
+                        </div>
                       </div>
 
-                      {/* Probability Bar & Footer */}
+                      {/* Probability Bar & One-Line Suggestion */}
                       {hasPred ? (
                         <div className="space-y-2">
                           <div className="flex rounded-full overflow-hidden h-2 bg-ink">
@@ -470,16 +497,16 @@ export function MatchdayBoard({
                             <div className="prob-bar-draw" style={{ width: `${dPct}%` }} />
                             <div className="prob-bar-away" style={{ width: `${aPct}%` }} />
                           </div>
-                          <div className="flex items-center justify-between text-xs font-mono">
+                          <div className="flex items-center justify-between text-xs font-mono tabular-nums">
                             <div className="flex items-center gap-3 text-stale">
                               <span>
-                                <strong className="text-leaf2">Home</strong> {hPct}%
+                                <strong className="text-leaf2">1</strong> {hPct}%
                               </span>
                               <span>
-                                <strong className="text-chalk">Draw</strong> {dPct}%
+                                <strong className="text-chalk">X</strong> {dPct}%
                               </span>
                               <span>
-                                <strong className="text-flame">Away</strong> {aPct}%
+                                <strong className="text-flame">2</strong> {aPct}%
                               </span>
                             </div>
                             <span className="font-semibold text-chalk truncate max-w-[140px]">
@@ -498,7 +525,7 @@ export function MatchdayBoard({
                           )}
                         </div>
                       ) : (
-                        <p className="text-xs font-mono text-stale">
+                        <p className="text-xs font-mono text-stale text-center">
                           Prediction updating soon
                         </p>
                       )}

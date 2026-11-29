@@ -11,6 +11,7 @@ import { TeamLogo } from "@/components/TeamLogo";
 import { TeamDrawer } from "@/components/TeamDrawer";
 import { formatISTDateTime } from "@/lib/time";
 import { getOneLineSuggestion } from "@/lib/suggestion";
+import { COMP_THEMES, getCompThemeId } from "@/lib/theme";
 
 interface MatchData {
   id: string;
@@ -142,8 +143,7 @@ export function MatchDetailClient({
     return list;
   }, [playerPredictions, teamFilter, posFilter, propSort, match.home_team_name, match.away_team_name]);
 
-  const isLaLiga = match.competition.toLowerCase().includes("la liga");
-  const isUCL = match.competition.toLowerCase().includes("ucl") || match.competition.toLowerCase().includes("champions");
+  const theme = COMP_THEMES[getCompThemeId(match.competition)];
 
   return (
     <div className="space-y-6">
@@ -154,17 +154,14 @@ export function MatchDetailClient({
         ← Back to Matchday
       </Link>
 
-      {/* Match Hero */}
-      <div className="dash-card overflow-hidden">
-        <div className="px-5 py-3 bg-ink border-b border-ghostline flex flex-wrap items-center justify-between gap-2">
-          <span
-            className={`comp-badge ${
-              isLaLiga ? "comp-badge-laliga" : isUCL ? "comp-badge-ucl" : "comp-badge-default"
-            }`}
-          >
+      {/* Competition-Themed Broadcast Match Hero */}
+      <div className={`rounded-2xl overflow-hidden shadow-lg ${theme.heroClass}`}>
+        <div className="px-5 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+          <span className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono font-bold uppercase tracking-wider ${theme.badgeClass}`}>
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: theme.dotColor }} />
             {match.competition}
           </span>
-          <span className="text-xs font-mono text-stale">
+          <span className={`text-xs font-mono ${theme.heroSubClass}`}>
             {formatISTDateTime(match.match_date)}
             {match.venue ? ` · ${match.venue}` : ""}
           </span>
@@ -177,12 +174,12 @@ export function MatchDetailClient({
             className="flex-1 flex flex-col sm:flex-row items-center sm:justify-end gap-4 text-center sm:text-right group cursor-pointer"
           >
             <div>
-              <p className="text-xs font-mono uppercase text-stale mb-1">Home · View Form</p>
-              <h1 className="text-2xl sm:text-3xl font-black text-chalk group-hover:text-leaf2 transition-colors">
+              <p className={`text-xs font-mono uppercase mb-1 ${theme.heroSubClass}`}>Home · View Form</p>
+              <h1 className="text-2xl sm:text-3xl font-black text-white group-hover:underline">
                 {match.home_team_name}
               </h1>
               {match.home_score !== null && (
-                <p className="text-4xl font-black text-leaf2 mt-2">{match.home_score}</p>
+                <p className={`text-4xl font-black mt-2 tabular-nums ${theme.accentTextClass}`}>{match.home_score}</p>
               )}
             </div>
             <TeamLogo
@@ -193,7 +190,7 @@ export function MatchDetailClient({
             />
           </button>
 
-          <div className="px-4 py-2 rounded-xl bg-ink border border-ghostline font-mono text-sm font-bold text-stale">
+          <div className="px-4 py-2 rounded-xl bg-white/10 border border-white/15 font-mono text-sm font-bold text-white shrink-0">
             {match.status === "finished" ? "FT" : "VS"}
           </div>
 
@@ -209,16 +206,25 @@ export function MatchDetailClient({
               size="lg"
             />
             <div>
-              <p className="text-xs font-mono uppercase text-stale mb-1">Away · View Form</p>
-              <h1 className="text-2xl sm:text-3xl font-black text-chalk group-hover:text-leaf2 transition-colors">
+              <p className={`text-xs font-mono uppercase mb-1 ${theme.heroSubClass}`}>Away · View Form</p>
+              <h1 className="text-2xl sm:text-3xl font-black text-white group-hover:underline">
                 {match.away_team_name}
               </h1>
               {match.away_score !== null && (
-                <p className="text-4xl font-black text-leaf2 mt-2">{match.away_score}</p>
+                <p className={`text-4xl font-black mt-2 tabular-nums ${theme.accentTextClass}`}>{match.away_score}</p>
               )}
             </div>
           </button>
         </div>
+
+        {suggestion && (
+          <div className="px-5 py-3 bg-black/25 border-t border-white/10 flex flex-wrap items-center justify-center gap-2.5 text-xs sm:text-sm">
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border ${suggestion.tagClass}`}>
+              {suggestion.tag}
+            </span>
+            <span className="text-white font-semibold">{suggestion.line}</span>
+          </div>
+        )}
       </div>
 
       {!prediction ? (
@@ -406,6 +412,54 @@ export function MatchDetailClient({
                   ))}
                 </ul>
               )}
+
+              {/* Side-by-Side Visual Comparison Bars */}
+              <div className="rounded-xl p-4 bg-ink/50 border border-ghostline space-y-4">
+                <div className="flex items-center justify-between text-xs font-mono font-bold">
+                  <span className="text-leaf2">{match.home_team_name}</span>
+                  <span className="text-stale uppercase">Head-to-Head Metrics</span>
+                  <span className="text-flame">{match.away_team_name}</span>
+                </div>
+                {[
+                  {
+                    label: "Last 5 Form Pts",
+                    hVal: explain.home_form.pts,
+                    aVal: explain.away_form.pts,
+                    hDisplay: `${explain.home_form.pts} pts`,
+                    aDisplay: `${explain.away_form.pts} pts`,
+                  },
+                  {
+                    label: "Goals Scored / Match",
+                    hVal: explain.home_form.gf,
+                    aVal: explain.away_form.gf,
+                    hDisplay: explain.home_form.gf.toFixed(2),
+                    aDisplay: explain.away_form.gf.toFixed(2),
+                  },
+                  {
+                    label: "Venue Win Rate",
+                    hVal: explain.splits.home_win_rate * 100,
+                    aVal: explain.splits.away_win_rate * 100,
+                    hDisplay: `${Math.round(explain.splits.home_win_rate * 100)}% (H)`,
+                    aDisplay: `${Math.round(explain.splits.away_win_rate * 100)}% (A)`,
+                  },
+                ].map((row) => {
+                  const sum = Math.max(row.hVal + row.aVal, 0.01);
+                  const hShare = (row.hVal / sum) * 100;
+                  return (
+                    <div key={row.label} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                        <span className="font-bold text-chalk">{row.hDisplay}</span>
+                        <span className="text-stale">{row.label}</span>
+                        <span className="font-bold text-chalk">{row.aDisplay}</span>
+                      </div>
+                      <div className="flex h-2 rounded-full overflow-hidden bg-panel border border-ghostline/60">
+                        <div className="prob-bar-home" style={{ width: `${hShare}%` }} />
+                        <div className="prob-bar-away flex-1" />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Recent Form Comparison */}

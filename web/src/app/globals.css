@@ -110,7 +110,7 @@ input:focus, select:focus, textarea:focus {
   color: #FFFFFF;
 }
 
-/* ---- Competition badge ---- */
+/* ---- Competition badges ---- */
 .comp-badge {
   display: inline-flex;
   align-items: center;
@@ -122,9 +122,12 @@ input:focus, select:focus, textarea:focus {
   text-transform: uppercase;
   font-family: var(--font-label);
 }
-.comp-badge-laliga  { background: rgba(229, 160, 13, 0.15); color: #9A6700; }
-.comp-badge-ucl     { background: rgba(43, 107, 232, 0.12); color: #1E54C7; }
+.comp-badge-laliga  { background: rgba(255, 75, 68, 0.14); color: #C92A23; }
+.comp-badge-ucl     { background: rgba(37, 99, 235, 0.14); color: #1D4ED8; }
+.comp-badge-epl     { background: rgba(56, 0, 60, 0.12); color: #38003C; }
 .comp-badge-default { background: rgba(18, 148, 86, 0.12); color: #0A6E3F; }
+
+.tabular-nums { font-variant-numeric: tabular-nums; }
 
 /* ---- Responsive table scroll ---- */
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
