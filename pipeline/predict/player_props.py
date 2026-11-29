@@ -78,22 +78,21 @@ def resolve_understat_team(fd_name: str, known_titles: set[str]) -> str | None:
 
 
 def fetch_players(year: int) -> list[dict]:
-    """Fetch per-player season aggregates from Understat (with retries)."""
+    """Fetch per-player season aggregates from Understat (fast fail if unavailable)."""
     url = UNDERSTAT_LEAGUE_URL.format(year=year)
     last_err: Exception | None = None
-    for attempt in range(4):
+    for attempt in range(2):
         try:
-            resp = requests.get(url, headers=HEADERS, timeout=60)
+            resp = requests.get(url, headers=HEADERS, timeout=12)
             resp.raise_for_status()
             players = resp.json()["players"]
             log.info("Understat %d/%d: %d players fetched", year, year + 1, len(players))
             return players
         except (requests.RequestException, ValueError, KeyError) as e:
             last_err = e
-            wait = 5 * (attempt + 1)
-            log.warning("Fetch %s failed (attempt %d/4): %s — retrying in %ds",
-                        url, attempt + 1, e, wait)
-            time.sleep(wait)
+            if attempt == 0:
+                log.warning("Fetch %s failed (%s) — retrying once in 2s", url, e)
+                time.sleep(2)
     raise RuntimeError(f"Failed to fetch {url}") from last_err
 
 

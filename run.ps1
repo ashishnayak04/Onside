@@ -12,7 +12,7 @@
 
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("web", "pipeline", "backtest", "all", "help")]
+    [ValidateSet("web", "pipeline", "watch", "backtest", "all", "help")]
     [string]$Command = "help",
 
     [switch]$SkipHistorical,
@@ -85,6 +85,12 @@ Test-DotenvFile
 switch ($Command) {
     "web"     { Start-Web }
     "pipeline" { Run-Pipeline -SkipHist $SkipHistorical -SkipLiveFlag $SkipLive }
+    "watch" {
+        Write-Step "Starting continuous pipeline sync (every 30 min)"
+        Push-Location $PipelineDir
+        & $Py "auto_sync.py" --interval 30
+        Pop-Location
+    }
     "backtest" { Run-Backtest }
     "all" {
         Start-Process -FilePath "C:\Program Files\nodejs\npm.cmd" -ArgumentList "run", "dev" `

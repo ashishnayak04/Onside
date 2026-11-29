@@ -71,12 +71,15 @@ type SortBy = "kickoff" | "confidence";
 
 export function MatchdayBoard({
   initialFixtures,
+  recentResults = [],
   summary,
 }: {
   initialFixtures: FixtureWithPrediction[];
+  recentResults?: FixtureWithPrediction[];
   summary: HubSummary;
 }) {
   const [fixtures, setFixtures] = useState<FixtureWithPrediction[]>(initialFixtures);
+  const [viewMode, setViewMode] = useState<"upcoming" | "results">("upcoming");
   const [loadingAll, setLoadingAll] = useState(false);
   const [loadedAll, setLoadedAll] = useState(initialFixtures.length >= summary.scheduled_count);
   const [compFilter, setCompFilter] = useState<CompFilter>("All");
@@ -110,23 +113,26 @@ export function MatchdayBoard({
     const todayKey = formatISTDateKey(now);
     const tomorrowKey = formatISTDateKey(new Date(now.getTime() + 86400000));
     const weekEndMs = now.getTime() + 7 * 86400000;
+    const sourceList = viewMode === "results" ? recentResults : fixtures;
 
-    let list = fixtures.filter((f) => {
+    let list = sourceList.filter((f) => {
       if (compFilter !== "All") {
         const t = getCompThemeId(f.competition);
         if (compFilter === "La Liga" && t !== "laliga") return false;
         if (compFilter === "UCL" && t !== "ucl") return false;
         if (compFilter === "Premier League" && t !== "epl") return false;
       }
-      if (customDate) {
-        if (formatISTDateKey(f.match_date) !== customDate) return false;
-      } else if (datePreset === "today") {
-        if (formatISTDateKey(f.match_date) !== todayKey) return false;
-      } else if (datePreset === "tomorrow") {
-        if (formatISTDateKey(f.match_date) !== tomorrowKey) return false;
-      } else if (datePreset === "week") {
-        const ms = new Date(f.match_date).getTime();
-        if (ms > weekEndMs) return false;
+      if (viewMode === "upcoming") {
+        if (customDate) {
+          if (formatISTDateKey(f.match_date) !== customDate) return false;
+        } else if (datePreset === "today") {
+          if (formatISTDateKey(f.match_date) !== todayKey) return false;
+        } else if (datePreset === "tomorrow") {
+          if (formatISTDateKey(f.match_date) !== tomorrowKey) return false;
+        } else if (datePreset === "week") {
+          const ms = new Date(f.match_date).getTime();
+          if (ms > weekEndMs) return false;
+        }
       }
       if (q) {
         const hay = `${f.home_team_name} ${f.away_team_name} ${f.venue ?? ""}`.toLowerCase();
@@ -142,7 +148,7 @@ export function MatchdayBoard({
       list = [...list].sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
     }
     return list;
-  }, [fixtures, compFilter, datePreset, customDate, outcomeFilter, search, sortBy]);
+  }, [fixtures, recentResults, viewMode, compFilter, datePreset, customDate, outcomeFilter, search, sortBy]);
 
   const groupedByDate = useMemo(() => {
     if (sortBy !== "kickoff") {
@@ -295,38 +301,54 @@ export function MatchdayBoard({
       <div className="dash-card p-3 sm:p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-mono uppercase text-stale mr-1">Date:</span>
-            {DATE_PRESETS.map((dp) => (
-              <button
-                key={dp.id}
-                onClick={() => {
-                  setDatePreset(dp.id);
-                  setCustomDate("");
-                }}
-                className={`filter-chip${!customDate && datePreset === dp.id ? " active" : ""}`}
-              >
-                {dp.label}
-              </button>
-            ))}
-            <input
-              type="date"
-              value={customDate}
-              onChange={(e) => {
-                setCustomDate(e.target.value);
-                if (e.target.value && !loadedAll) {
-                  handleLoadAll();
-                }
-              }}
-              className="text-xs font-mono"
-              aria-label="Filter by exact date"
-            />
-            {customDate && (
-              <button
-                onClick={() => setCustomDate("")}
-                className="text-xs font-mono px-2.5 py-1.5 rounded-lg bg-ink border border-ghostline text-stale hover:text-chalk cursor-pointer"
-              >
-                Clear
-              </button>
+            <button
+              onClick={() => setViewMode("upcoming")}
+              className={`filter-chip${viewMode === "upcoming" ? " active" : ""}`}
+            >
+              Upcoming
+            </button>
+            <button
+              onClick={() => setViewMode("results")}
+              className={`filter-chip${viewMode === "results" ? " active" : ""}`}
+            >
+              Recent Results ({recentResults.length})
+            </button>
+            <span className="text-ghostline hidden sm:inline">|</span>
+            {viewMode === "upcoming" && (
+              <>
+                {DATE_PRESETS.map((dp) => (
+                  <button
+                    key={dp.id}
+                    onClick={() => {
+                      setDatePreset(dp.id);
+                      setCustomDate("");
+                    }}
+                    className={`filter-chip${!customDate && datePreset === dp.id ? " active" : ""}`}
+                  >
+                    {dp.label}
+                  </button>
+                ))}
+                <input
+                  type="date"
+                  value={customDate}
+                  onChange={(e) => {
+                    setCustomDate(e.target.value);
+                    if (e.target.value && !loadedAll) {
+                      handleLoadAll();
+                    }
+                  }}
+                  className="text-xs font-mono"
+                  aria-label="Filter by exact date"
+                />
+                {customDate && (
+                  <button
+                    onClick={() => setCustomDate("")}
+                    className="text-xs font-mono px-2.5 py-1.5 rounded-lg bg-ink border border-ghostline text-stale hover:text-chalk cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </>
             )}
           </div>
 
@@ -467,12 +489,14 @@ export function MatchdayBoard({
 
                         <div className="flex flex-col items-center shrink-0 px-2">
                           <div className="px-3 py-1.5 rounded-xl bg-ink border border-ghostline font-mono text-sm font-black text-chalk tabular-nums">
-                            {hasPred && f.most_likely_score
+                            {f.status === "finished" && f.home_score !== null && f.away_score !== null
+                              ? `${f.home_score} – ${f.away_score}`
+                              : hasPred && f.most_likely_score
                               ? `${f.most_likely_score[0]} – ${f.most_likely_score[1]}`
                               : "VS"}
                           </div>
                           <span className="text-[10px] font-mono uppercase text-stale mt-1">
-                            {hasPred ? "Projected" : "Kickoff"}
+                            {f.status === "finished" ? "Final" : hasPred ? "Projected" : "Kickoff"}
                           </span>
                         </div>
 

@@ -3,10 +3,8 @@ name: Onside Pipeline
 on:
   workflow_dispatch:
   schedule:
-    # Daily early morning UTC
-    - cron: '30 5 * * *'
-    # Weekend afternoons UTC (matchday-ish)
-    - cron: '0 14 * * 6,0'
+    # Continuous sync every 2 hours UTC
+    - cron: '0 */2 * * *'
 
 concurrency:
   group: onside-pipeline
@@ -33,5 +31,6 @@ jobs:
         working-directory: pipeline
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FOOTBALL_DATA_ORG_KEY: ${{ secrets.FOOTBALL_DATA_ORG_KEY }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
         run: python run_pipeline.py --skip-historical

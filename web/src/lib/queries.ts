@@ -301,6 +301,79 @@ export async function getMatchdayFixtures(limit = 250): Promise<FixtureWithPredi
   }
 }
 
+export async function getRecentResults(limit = 20): Promise<FixtureWithPrediction[]> {
+  try {
+    const rows = await query<Record<string, unknown>>(`
+      SELECT m.id, m.competition, m.season, m.match_date, m.status, m.venue,
+             m.home_team_id, m.away_team_id,
+             ht.name AS home_team_name, ht.short_name AS home_short, ht.logo_url AS home_logo,
+             at.name AS away_team_name, at.short_name AS away_short, at.logo_url AS away_logo,
+             m.home_score, m.away_score,
+             m.odds_home, m.odds_draw, m.odds_away,
+             p.predicted_outcome, p.predicted_home_score, p.predicted_away_score,
+             p.home_win_prob, p.draw_prob, p.away_win_prob, p.confidence, p.model_version,
+             p.feature_snapshot->'most_likely_score' AS most_likely_score,
+             (p.feature_snapshot->>'most_likely_score_prob')::float AS most_likely_score_prob,
+             p.feature_snapshot->'markets' AS markets
+      FROM matches m
+      LEFT JOIN teams ht ON m.home_team_id = ht.id
+      LEFT JOIN teams at ON m.away_team_id = at.id
+      LEFT JOIN LATERAL (
+        SELECT predicted_outcome, predicted_home_score, predicted_away_score,
+               home_win_prob, draw_prob, away_win_prob, confidence, model_version,
+               feature_snapshot
+        FROM predictions
+        WHERE match_id = m.id
+        ORDER BY created_at DESC
+        LIMIT 1
+      ) p ON TRUE
+      WHERE m.status = 'finished'
+        AND m.home_score IS NOT NULL
+        AND m.away_score IS NOT NULL
+      ORDER BY m.match_date DESC
+      LIMIT $1
+    `, [limit]);
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      competition: String(r.competition ?? ""),
+      season: r.season ? String(r.season) : null,
+      match_date: String(r.match_date),
+      status: String(r.status),
+      venue: r.venue ? String(r.venue) : null,
+      home_team_id: String(r.home_team_id),
+      away_team_id: String(r.away_team_id),
+      home_team_name: String(r.home_team_name ?? "TBD"),
+      home_short: r.home_short ? String(r.home_short) : null,
+      home_logo: r.home_logo ? String(r.home_logo) : null,
+      away_team_name: String(r.away_team_name ?? "TBD"),
+      away_short: r.away_short ? String(r.away_short) : null,
+      away_logo: r.away_logo ? String(r.away_logo) : null,
+      home_score: r.home_score !== null ? Number(r.home_score) : null,
+      away_score: r.away_score !== null ? Number(r.away_score) : null,
+      odds_home: r.odds_home !== null ? Number(r.odds_home) : null,
+      odds_draw: r.odds_draw !== null ? Number(r.odds_draw) : null,
+      odds_away: r.odds_away !== null ? Number(r.odds_away) : null,
+      predicted_outcome: (r.predicted_outcome as FixtureWithPrediction["predicted_outcome"]) ?? null,
+      predicted_home_score: r.predicted_home_score !== null ? Number(r.predicted_home_score) : null,
+      predicted_away_score: r.predicted_away_score !== null ? Number(r.predicted_away_score) : null,
+      home_win_prob: r.home_win_prob !== null ? Number(r.home_win_prob) : null,
+      draw_prob: r.draw_prob !== null ? Number(r.draw_prob) : null,
+      away_win_prob: r.away_win_prob !== null ? Number(r.away_win_prob) : null,
+      confidence: r.confidence !== null ? Number(r.confidence) : null,
+      model_version: r.model_version ? String(r.model_version) : null,
+      most_likely_score: Array.isArray(r.most_likely_score) && r.most_likely_score.length === 2
+        ? [Number(r.most_likely_score[0]), Number(r.most_likely_score[1])]
+        : null,
+      most_likely_score_prob: r.most_likely_score_prob !== null ? Number(r.most_likely_score_prob) : null,
+      markets: (r.markets as FixtureWithPrediction["markets"]) ?? null,
+    }));
+  } catch (e) {
+    console.error("getRecentResults failed:", e);
+    return [];
+  }
+}
+
 export async function getMatchDetail(id: string) {
   try {
     const [match, prediction] = await Promise.all([
