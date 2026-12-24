@@ -42,7 +42,7 @@ class LiveIngestionTest(unittest.TestCase):
 
     def tearDown(self):
         execute("DELETE FROM matches WHERE external_id IN (%s,%s)", (f"fdorg:{PD_ID}", f"fdorg:{CL_ID}"))
-        execute("DELETE FROM teams WHERE name LIKE 'Synthetic Provider %'")
+        execute("DELETE FROM teams WHERE name LIKE %s", ("Synthetic Provider %",))
         execute("DELETE FROM system_config WHERE key=ANY(%s)", (list(KEYS),))
         for row in self.saved:
             execute("INSERT INTO system_config(key,value,category,description,is_secret) VALUES (%s,%s,%s,%s,%s)",
