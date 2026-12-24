@@ -176,15 +176,17 @@ export interface HubSummary {
   predicted_count: number;
   last_run_at: string | null;
   model_version: string | null;
+  last_live_sync_at: string | null;
+  last_live_source: string | null;
 }
 
 export async function getHubSummary(): Promise<HubSummary> {
   try {
-    const [tr, sched, latest] = await Promise.all([
+    const [tr, sched, latest, live] = await Promise.all([
       queryOne<{ total: string; correct: string; acc: string | null }>(`
-        SELECT COUNT(*) AS total,
+        SELECT COUNT(*) FILTER (WHERE was_correct IS NOT NULL) AS total,
                COUNT(*) FILTER (WHERE was_correct = true) AS correct,
-               ROUND(COUNT(*) FILTER (WHERE was_correct = true)::decimal / NULLIF(COUNT(*), 0) * 100, 1) AS acc
+               ROUND(COUNT(*) FILTER (WHERE was_correct = true)::decimal / NULLIF(COUNT(*) FILTER (WHERE was_correct IS NOT NULL), 0) * 100, 1) AS acc
         FROM track_record
       `),
       queryOne<{ total_sched: string; with_pred: string }>(`
@@ -195,7 +197,7 @@ export async function getHubSummary(): Promise<HubSummary> {
           ) AS with_pred
         FROM matches m
         WHERE m.status = 'scheduled'
-          AND m.match_date >= NOW() - INTERVAL '3 hours'
+          AND m.match_date >= NOW()
       `),
       queryOne<{ finished_at: string | null; model_version: string | null }>(`
         SELECT finished_at, model_version
@@ -204,6 +206,7 @@ export async function getHubSummary(): Promise<HubSummary> {
         ORDER BY finished_at DESC NULLS LAST
         LIMIT 1
       `),
+      queryOne<{ synced: string | null; source: string | null }>("SELECT MAX(value) FILTER (WHERE key='last_live_sync_at') AS synced, MAX(value) FILTER (WHERE key='last_live_source') AS source FROM system_config WHERE key IN ('last_live_sync_at','last_live_source')"),
     ]);
 
     return {
@@ -214,18 +217,12 @@ export async function getHubSummary(): Promise<HubSummary> {
       predicted_count: parseInt(sched?.with_pred ?? "0", 10),
       last_run_at: latest?.finished_at ?? null,
       model_version: latest?.model_version ?? null,
+      last_live_sync_at: live?.synced ?? null,
+      last_live_source: live?.source ?? null,
     };
   } catch (e) {
     console.error("getHubSummary failed:", e);
-    return {
-      total_tracked: 0,
-      correct_tracked: 0,
-      accuracy: 0,
-      scheduled_count: 0,
-      predicted_count: 0,
-      last_run_at: null,
-      model_version: null,
-    };
+    throw new Error("Matchday data unavailable");
   }
 }
 
@@ -251,12 +248,12 @@ export async function getMatchdayFixtures(limit = 250): Promise<FixtureWithPredi
                home_win_prob, draw_prob, away_win_prob, confidence, model_version,
                feature_snapshot
         FROM predictions
-        WHERE match_id = m.id
+        WHERE match_id = m.id AND created_at < m.match_date
         ORDER BY created_at DESC
         LIMIT 1
       ) p ON TRUE
       WHERE m.status = 'scheduled'
-        AND m.match_date >= NOW() - INTERVAL '3 hours'
+        AND m.match_date >= NOW()
       ORDER BY m.match_date ASC
       LIMIT $1
     `, [limit]);
@@ -297,7 +294,7 @@ export async function getMatchdayFixtures(limit = 250): Promise<FixtureWithPredi
     }));
   } catch (e) {
     console.error("getMatchdayFixtures failed:", e);
-    return [];
+    throw new Error("Fixtures unavailable");
   }
 }
 
@@ -323,7 +320,7 @@ export async function getRecentResults(limit = 20): Promise<FixtureWithPredictio
                home_win_prob, draw_prob, away_win_prob, confidence, model_version,
                feature_snapshot
         FROM predictions
-        WHERE match_id = m.id
+        WHERE match_id = m.id AND created_at < m.match_date
         ORDER BY created_at DESC
         LIMIT 1
       ) p ON TRUE
@@ -370,7 +367,7 @@ export async function getRecentResults(limit = 20): Promise<FixtureWithPredictio
     }));
   } catch (e) {
     console.error("getRecentResults failed:", e);
-    return [];
+    throw new Error("Results unavailable");
   }
 }
 
@@ -459,7 +456,7 @@ export async function getMatchDetail(id: string) {
     };
   } catch (e) {
     console.error("getMatchDetail failed:", e);
-    return null;
+    throw new Error("Match details unavailable");
   }
 }
 
