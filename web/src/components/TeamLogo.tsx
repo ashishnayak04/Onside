@@ -23,7 +23,8 @@ export function TeamLogo({
 
   const initials = (shortName || name.slice(0, 3)).toUpperCase().slice(0, 3);
 
-  if (!src || failed) {
+  // Provider access does not confer image rights; use initials unless licensed.
+  if (process.env.NEXT_PUBLIC_LICENSED_TEAM_LOGOS !== "true" || !src || failed) {
     return (
       <span
         className={`inline-flex items-center justify-center rounded-full bg-ink border border-ghostline font-mono font-bold text-stale shrink-0 ${dims}`}

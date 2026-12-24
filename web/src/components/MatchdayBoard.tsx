@@ -32,10 +32,10 @@ function StrengthBadge({ confidence }: { confidence: number | null }) {
   const pct = Math.round(confidence * 100);
   const tier =
     pct >= 60
-      ? { label: "SAFE", cls: "bg-forest text-leaf2 border-forest2" }
+      ? { label: "HIGH", cls: "bg-forest text-leaf2 border-forest2" }
       : pct >= 48
       ? { label: "LEAN", cls: "bg-amber-50 text-flame border-amber-200" }
-      : { label: "RISKY", cls: "bg-red-50 text-danger2 border-red-200" };
+      : { label: "LOW", cls: "bg-red-50 text-danger2 border-red-200" };
   return (
     <span
       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border tabular-nums ${tier.cls}`}
@@ -80,6 +80,7 @@ export function MatchdayBoard({
 }) {
   const [fixtures, setFixtures] = useState<FixtureWithPrediction[]>(initialFixtures);
   const [viewMode, setViewMode] = useState<"upcoming" | "results">("upcoming");
+  const [loadError, setLoadError] = useState("");
   const [loadingAll, setLoadingAll] = useState(false);
   const [loadedAll, setLoadedAll] = useState(initialFixtures.length >= summary.scheduled_count);
   const [compFilter, setCompFilter] = useState<CompFilter>("All");
@@ -93,15 +94,17 @@ export function MatchdayBoard({
 
   async function handleLoadAll() {
     setLoadingAll(true);
+    setLoadError("");
     try {
-      const res = await fetch("/api/fixtures?limit=600");
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.matches)) {
-          setFixtures(data.matches);
-          setLoadedAll(true);
-        }
-      }
+      const res = await fetch("/api/fixtures?limit=600", { cache: "no-store" });
+      if (!res.ok) throw new Error("Fixtures unavailable");
+      const data = await res.json();
+      if (!Array.isArray(data.matches)) throw new Error("Invalid fixture response");
+      setFixtures(data.matches);
+      setLoadedAll(true);
+      if (data.matches.length < summary.scheduled_count) setLoadError("Showing the first 600 fixtures; remaining fixtures are not loaded.");
+    } catch {
+      setLoadError("Could not load all fixtures. Try again or refresh this page.");
     } finally {
       setLoadingAll(false);
     }
@@ -177,7 +180,7 @@ export function MatchdayBoard({
     const near = scoped.filter(
       (f) => f.confidence !== null && new Date(f.match_date).getTime() <= horizon
     );
-    const pool = near.length >= 3 ? near : scoped.filter((f) => f.confidence !== null);
+    const pool = near;
     return [...pool]
       .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
       .slice(0, 3);
@@ -185,6 +188,14 @@ export function MatchdayBoard({
 
   return (
     <div className="space-y-6">
+      <div className="dash-card p-3 text-sm text-stale" role="status">
+        {summary.last_live_attempt_status === "success" && summary.last_live_sync_at && Date.now() - Date.parse(summary.last_live_sync_at) <= 3 * 3600000
+          ? "Last complete provider refresh succeeded. Free-tier scores and schedules may be delayed."
+          : "Fixture data may be stale or unverified. Check official fixtures and results before relying on these dates."}
+        {" "}Last refresh attempt: {summary.last_live_attempt_status || "Not verified"}. Source: {summary.last_live_source || "Not verified"}. Predictions are estimates, not guarantees.
+        {" "}<button className="underline" onClick={() => window.location.reload()}>Refresh</button>
+      </div>
+      {loadError && <p role="alert" className="text-danger2">{loadError}</p>}
       {/* Dynamic Competition-Themed Broadcast Hero */}
       <div className={`rounded-2xl p-6 sm:p-8 shadow-lg transition-all duration-300 ${activeTheme.heroClass}`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -197,7 +208,7 @@ export function MatchdayBoard({
               Matchday Predictions<span className={activeTheme.accentTextClass}>.</span>
             </h1>
             <p className={`text-sm max-w-xl ${activeTheme.heroSubClass}`}>
-              {activeTheme.tagline} — match verdicts, safe calls, and the exact form & xG stats behind every prediction.
+              {activeTheme.tagline} — match verdicts, probabilistic estimates, and the exact form & xG stats behind every prediction.
             </p>
           </div>
 
@@ -213,9 +224,9 @@ export function MatchdayBoard({
               </p>
             </div>
             <div className="rounded-xl px-4 py-3 bg-white/10 backdrop-blur border border-white/15">
-              <p className="text-[10px] font-mono uppercase text-white/70">Synced</p>
+              <p className="text-[10px] font-mono uppercase text-white/70">Data sync</p>
               <p className="text-sm font-mono font-bold text-white mt-0.5">
-                {summary.last_run_at ? formatISTShortDate(summary.last_run_at) : "Today"}
+                {summary.last_live_sync_at ? formatISTShortDate(summary.last_live_sync_at) : "Unverified"}
               </p>
             </div>
           </div>
@@ -308,7 +319,7 @@ export function MatchdayBoard({
               Upcoming
             </button>
             <button
-              onClick={() => setViewMode("results")}
+              onClick={() => { setViewMode("results"); setOutcomeFilter("all"); setSortBy("kickoff"); }}
               className={`filter-chip${viewMode === "results" ? " active" : ""}`}
             >
               Recent Results ({recentResults.length})
@@ -368,7 +379,7 @@ export function MatchdayBoard({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search team..."
+              placeholder="Search team..." aria-label="Search teams"
               className="text-xs sm:text-sm w-full sm:w-44"
             />
             <select
@@ -388,9 +399,9 @@ export function MatchdayBoard({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-stale px-1">
         <div className="flex items-center gap-3">
           <span>
-            Showing {filtered.length} of {fixtures.length} loaded ({summary.scheduled_count} total upcoming)
+            Showing {filtered.length} of {viewMode === "results" ? recentResults.length + " recent results" : fixtures.length + " loaded (" + summary.scheduled_count + " total upcoming)"}
           </span>
-          {!loadedAll && (
+          {viewMode === "upcoming" && !loadedAll && (
             <button
               onClick={handleLoadAll}
               disabled={loadingAll}

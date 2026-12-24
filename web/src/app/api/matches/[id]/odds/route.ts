@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { query, queryOne } from "@/lib/db";
 
@@ -6,6 +7,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
+    await requireAdmin();
     const { id } = await context.params;
     const body = await request.json();
 
@@ -45,6 +47,7 @@ export async function PATCH(
 
     return NextResponse.json({ match: updated });
   } catch (e) {
+    if (e instanceof Error && ["Unauthorized", "Forbidden"].includes(e.message)) return NextResponse.json({ error: e.message }, { status: e.message === "Unauthorized" ? 401 : 403 });
     console.error("PATCH /api/matches/[id]/odds failed:", e);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

@@ -1,8 +1,10 @@
+import { requireAdmin } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { query, queryOne } from "@/lib/db";
 
 export async function GET() {
   try {
+    await requireAdmin();
     const [runs, counts, configs] = await Promise.all([
       query(
         `SELECT id, status, model_version, fixtures_processed, predictions_written,
@@ -42,6 +44,7 @@ export async function GET() {
       configs,
     });
   } catch (e) {
+    if (e instanceof Error && ["Unauthorized", "Forbidden"].includes(e.message)) return NextResponse.json({ error: e.message }, { status: e.message === "Unauthorized" ? 401 : 403 });
     console.error("GET /api/pipeline failed:", e);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

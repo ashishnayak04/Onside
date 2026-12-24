@@ -1,8 +1,10 @@
+import { requireAdmin } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { query, queryOne } from "@/lib/db";
 
 export async function GET(request: NextRequest) {
   try {
+    await requireAdmin();
     const { searchParams } = new URL(request.url);
     const matchId = searchParams.get("match_id");
 
@@ -54,6 +56,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (e) {
+    if (e instanceof Error && ["Unauthorized", "Forbidden"].includes(e.message)) return NextResponse.json({ error: e.message }, { status: e.message === "Unauthorized" ? 401 : 403 });
     console.error("GET /api/bets failed:", e);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
@@ -61,6 +64,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    await requireAdmin();
     const body = await request.json();
     const matchId = String(body.match_id ?? "").trim();
     const market = String(body.market ?? "1X2").trim();
@@ -85,6 +89,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ bet: row }, { status: 201 });
   } catch (e) {
+    if (e instanceof Error && ["Unauthorized", "Forbidden"].includes(e.message)) return NextResponse.json({ error: e.message }, { status: e.message === "Unauthorized" ? 401 : 403 });
     console.error("POST /api/bets failed:", e);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
@@ -92,6 +97,7 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    await requireAdmin();
     const body = await request.json();
     const id = String(body.id ?? "").trim();
     const status = String(body.status ?? "").trim();
@@ -121,6 +127,7 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ bet: updated });
   } catch (e) {
+    if (e instanceof Error && ["Unauthorized", "Forbidden"].includes(e.message)) return NextResponse.json({ error: e.message }, { status: e.message === "Unauthorized" ? 401 : 403 });
     console.error("PATCH /api/bets failed:", e);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

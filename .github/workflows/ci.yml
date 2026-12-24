@@ -1,0 +1,69 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  web-release:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: onside
+          POSTGRES_PASSWORD: onside-fixture
+          POSTGRES_DB: onside_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U onside"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    defaults:
+      run:
+        working-directory: web
+    env:
+      DATABASE_URL: postgresql://onside:onside-fixture@127.0.0.1:5432/onside_test
+      JWT_SECRET: ci-synthetic-only-not-a-production-secret
+      ONSIDE_SYNTHETIC_TEST: '1'
+      APP_ORIGIN: http://127.0.0.1:14200
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: npm ci
+      - run: npm run build
+      - run: node tests/seed-fixture.mjs
+      - run: pip install psycopg2-binary requests
+      - run: PYTHONPATH=../pipeline python -m unittest discover -s ../pipeline/tests -p 'test_live_ingestion.py' -v
+      - run: |
+          set -e
+          npm start -- -H 127.0.0.1 -p 14200 > /tmp/onside.log 2>&1 &
+          PID=$!
+          trap 'kill $PID || true; cat /tmp/onside.log' EXIT
+          for n in {1..20}; do curl -fsS http://127.0.0.1:14200/api/fixtures && break || sleep 1; done
+          node tests/release-http.mjs
+          python tests/browser-smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: onside-synthetic-browser-demo
+          path: web/test-artifacts/
+          if-no-files-found: ignore
+  pipeline-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m compileall -q pipeline

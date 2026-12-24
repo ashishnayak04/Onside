@@ -2,7 +2,7 @@
 
 Source: https://www.football-data.org (free plan: 10 requests/minute, no
 credit card). Covers La Liga (PD), UEFA Champions League (CL), Premier
-League (PL), Bundesliga, Serie A, Ligue 1 — current season live data.
+League (PL), Bundesliga, Serie A, Ligue 1 — current-season fixtures and (free-tier) delayed results.
 
 The token is supplied via the HTTP header ``X-Auth-Token`` and read from
 env var ``FOOTBALL_DATA_ORG_KEY`` or the ``system_config`` row with key
@@ -56,6 +56,10 @@ STATUS_MAP = {
     "CANCELLED": "cancelled",
     "SUSPENDED": "postponed",
     "AWARDED": "finished",
+    "IN_PLAY": "live",
+    "PAUSED": "live",
+    "EXTRA_TIME": "live",
+    "PENALTY_SHOOTOUT": "live",
 }
 
 
@@ -90,7 +94,7 @@ def _throttle(client: requests.Session, resp: requests.Response) -> None:
             wait = 6
         if wait > 0:
             log.info("API quota low (%d left) — sleeping %ds", remaining, wait)
-            time.sleep(wait + 1)
+            time.sleep(min(wait + 1, 120))
 
 
 def _normalize(name: str) -> str:
@@ -176,10 +180,12 @@ def _upsert_match(cur, teams_by_slug: dict[str, str], fx: dict, comp_name: str) 
     home_goals = full.get("home")
     away_goals = full.get("away")
 
-    status_raw = fx.get("status") or "SCHEDULED"
-    status = STATUS_MAP.get(status_raw, "scheduled")
+    status_raw = fx.get("status")
+    status = STATUS_MAP.get(status_raw, "unknown")
 
-    utc = fx.get("utcDate") or fx.get("lastUpdated")
+    utc = fx.get("utcDate")
+    if not utc:
+        raise ValueError("Provider fixture is missing its kickoff timestamp")
     ext_id = f"fdorg:{fx['id']}"
     season = _season_label(fx.get("season"))
 
@@ -187,10 +193,10 @@ def _upsert_match(cur, teams_by_slug: dict[str, str], fx: dict, comp_name: str) 
         """
         UPDATE matches SET
           match_date = %s, home_score = %s, away_score = %s,
-          status = %s, competition = %s, season = %s, updated_at = now()
+          status = %s, competition = %s, season = %s, home_team_id = %s, away_team_id = %s, updated_at = now()
         WHERE external_id = %s
         """,
-        (utc, home_goals, away_goals, status, comp_name, season, ext_id),
+        (utc, home_goals, away_goals, status, comp_name, season, home_id, away_id, ext_id),
     )
     if cur.rowcount == 0:
         cur.execute(
@@ -208,41 +214,66 @@ def _upsert_match(cur, teams_by_slug: dict[str, str], fx: dict, comp_name: str) 
 
 
 def run(competitions: list[str] | None = None) -> dict:
-    """Ingest fixtures for the given competition codes. Returns per-comp counts."""
-    competitions = competitions or list(DEFAULT_COMPETITIONS)
+    """Fetch and validate each requested competition before one atomic DB write."""
+    competitions = list(DEFAULT_COMPETITIONS) if competitions is None else list(competitions)
     key = _get_key()
-
-    client = requests.Session()
-    client.headers.update({TOKEN_HEADER: key})
-    client.headers.update({"X-Response-Control": "minified"})
+    if not competitions or any(code not in COMPETITION_NAMES for code in competitions):
+        raise ValueError("Choose supported competition codes")
 
     results: dict[str, dict] = {}
+    snapshots: dict[str, list[dict]] = {}
+    with requests.Session() as client:
+        client.headers.update({TOKEN_HEADER: key, "X-Response-Control": "minified"})
+        for code in competitions:
+            try:
+                resp = client.get(f"{BASE_URL}/competitions/{code}/matches", timeout=60)
+                resp.raise_for_status()
+                _throttle(client, resp)
+                matches = resp.json().get("matches")
+                if not isinstance(matches, list) or not matches:
+                    raise ValueError("Missing or empty provider match list")
+                fixtures = []
+                placeholders = 0
+                seen = set()
+                for fx in matches:
+                    if not isinstance(fx, dict) or not fx.get("id") or not fx.get("utcDate"):
+                        raise ValueError("Provider match missing id or kickoff")
+                    if fx["id"] in seen:
+                        raise ValueError("Duplicate provider match id")
+                    seen.add(fx["id"])
+                    home, away = fx.get("homeTeam") or {}, fx.get("awayTeam") or {}
+                    if not home.get("name") or not away.get("name"):
+                        # Future unseeded knockout ties have unknown teams. Do not make
+                        # up team names or silently claim completed matches are valid.
+                        if fx.get("status") in ("SCHEDULED", "TIMED") and not ((fx.get("score") or {}).get("fullTime") or {}).get("home"):
+                            placeholders += 1
+                            continue
+                        raise ValueError("Match missing a confirmed team")
+                    status = STATUS_MAP.get(fx.get("status"))
+                    if status == "finished":
+                        full = (fx.get("score") or {}).get("fullTime") or {}
+                        if any(type(full.get(side)) is not int or full[side] < 0 for side in ("home", "away")):
+                            raise ValueError("Finished match missing a valid score")
+                    fixtures.append(fx)
+                if not fixtures:
+                    raise ValueError("No confirmed matches in provider snapshot")
+                snapshots[code] = fixtures
+                results[code] = {"count": len(fixtures), "placeholders": placeholders}
+            except Exception as exc:
+                log.warning("Competition %s refresh failed (%s)", code, type(exc).__name__)
+                results[code] = {"error": "Provider fetch or validation failed"}
+
+    if any("error" in info for info in results.values()):
+        log.warning("Retaining the previous complete snapshot; no partial provider data written")
+        return results
+
     with transaction() as conn:
         with conn.cursor() as cur:
             teams_by_slug = _load_existing_teams(cur)
-            for code in competitions:
-                try:
-                    resp = client.get(
-                        f"{BASE_URL}/competitions/{code}/matches",
-                        params={"status": "SCHEDULED,TIMED,FINISHED"},
-                        timeout=60,
-                    )
-                    resp.raise_for_status()
-                    _throttle(client, resp)
-                    body = resp.json()
-                    matches = body.get("matches") or []
-                    for fx in matches:
-                        _upsert_match(
-                            cur,
-                            teams_by_slug,
-                            fx,
-                            COMPETITION_NAMES.get(code, fx.get("competition", {}).get("name") or code),
-                        )
-                    results[code] = {"count": len(matches)}
-                    log.info("Competition %s: %d fixtures upserted", code, len(matches))
-                except Exception as exc:
-                    log.error("Competition %s failed: %s", code, exc)
-                    results[code] = {"error": str(exc)}
+            for code, fixtures in snapshots.items():
+                for fx in fixtures:
+                    _upsert_match(cur, teams_by_slug, fx, COMPETITION_NAMES[code])
+                log.info("Competition %s: %d confirmed fixtures upserted", code, len(fixtures))
     return results
 
 

@@ -8,8 +8,10 @@ export function proxy(request: NextRequest) {
 
   // V0 Personal-Tool Mode: main app routes and data APIs are directly accessible
   // without a login gate. Only /admin and /api/admin require super_admin auth.
-  const isAdminPage = pathname.startsWith("/admin");
-  const isAdminApi = pathname.startsWith("/api/admin");
+  const isAdminPage = pathname === "/admin" || pathname.startsWith("/admin/") || pathname === "/pipeline";
+  const isAdminApi = pathname.startsWith("/api/admin/") ||
+    pathname === "/api/pipeline" || pathname === "/api/pipeline/run" ||
+    pathname === "/api/bets" || /^\/api\/matches\/[^/]+\/odds$/.test(pathname);
 
   if (!isAdminPage && !isAdminApi) {
     if (pathname === "/login" && user) {
@@ -34,6 +36,11 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/", request.url));
   }
 
+  if (isAdminApi && !["GET","HEAD","OPTIONS"].includes(request.method)) {
+    const origin = request.headers.get("origin");
+    const trustedOrigin = process.env.APP_ORIGIN || request.nextUrl.origin;
+    if (origin !== trustedOrigin) return NextResponse.json({ error: "Forbidden origin" }, { status: 403 });
+  }
   return NextResponse.next();
 }
 

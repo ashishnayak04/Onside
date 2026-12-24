@@ -83,11 +83,11 @@ export function AppShell({
               </div>
             )}
             <Link
-              href="/pipeline"
+              href="/methodology"
               className="text-xs font-mono text-stale hover:text-chalk px-2 py-1 rounded-md hover:bg-ink transition-colors"
-              title="Data sync & internal settings"
+              title="How predictions are produced"
             >
-              Sync
+              Methodology
             </Link>
           </div>
         </div>
@@ -119,6 +119,7 @@ export function AppShell({
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {children}
       </main>
+      <footer className="border-t border-ghostline px-4 py-4 text-center text-xs text-stale">Football data provided by the <a href="https://www.football-data.org/" target="_blank" rel="noopener noreferrer" className="underline">Football-Data.org API</a>. Scores and schedules may be delayed.</footer>
     </div>
   );
 }
