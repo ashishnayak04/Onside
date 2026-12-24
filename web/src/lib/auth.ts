@@ -32,7 +32,11 @@ export async function getCurrentUser(): Promise<UserPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get("onside_token")?.value;
   if (!token) return null;
-  return verifyToken(token);
+  const claim = verifyToken(token);
+  if (!claim) return null;
+  const row = await queryOne<UserRow>("SELECT id,email,name,role,is_active FROM users WHERE id=$1", [claim.id]);
+  if (!row?.is_active) return null;
+  return { id: row.id, email: row.email, name: row.name, role: row.role };
 }
 
 export async function requireAuth(): Promise<UserPayload> {
