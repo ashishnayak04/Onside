@@ -1,3 +1,5 @@
+import { getCurrentUser } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { PipelineTriggerButton } from "@/components/PipelineTriggerButton";
 import { query, queryOne } from "@/lib/db";
@@ -7,6 +9,9 @@ import { formatISTDateTime } from "@/lib/time";
 export const dynamic = "force-dynamic";
 
 export default async function PipelineStatusPage() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (user.role !== "super_admin") redirect("/");
   const [summary, rlStats, runs, counts, configs] = await Promise.all([
     getHubSummary(),
     getRLStats(),
@@ -50,7 +55,7 @@ export default async function PipelineStatusPage() {
               Health of the Python ingestion, feature engineering, calibration, and RL feedback jobs.
             </p>
           </div>
-          <PipelineTriggerButton />
+          {process.env.ENABLE_LOCAL_PIPELINE === "true" ? <PipelineTriggerButton /> : <span className="text-sm text-stale">Runs are scheduled by the hosting worker.</span>}
         </div>
 
         {rlStats && (
