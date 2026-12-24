@@ -56,6 +56,10 @@ STATUS_MAP = {
     "CANCELLED": "cancelled",
     "SUSPENDED": "postponed",
     "AWARDED": "finished",
+    "IN_PLAY": "live",
+    "PAUSED": "live",
+    "EXTRA_TIME": "live",
+    "PENALTY_SHOOTOUT": "live",
 }
 
 
@@ -176,10 +180,12 @@ def _upsert_match(cur, teams_by_slug: dict[str, str], fx: dict, comp_name: str) 
     home_goals = full.get("home")
     away_goals = full.get("away")
 
-    status_raw = fx.get("status") or "SCHEDULED"
-    status = STATUS_MAP.get(status_raw, "scheduled")
+    status_raw = fx.get("status")
+    status = STATUS_MAP.get(status_raw, "unknown")
 
-    utc = fx.get("utcDate") or fx.get("lastUpdated")
+    utc = fx.get("utcDate")
+    if not utc:
+        raise ValueError("Provider fixture is missing its kickoff timestamp")
     ext_id = f"fdorg:{fx['id']}"
     season = _season_label(fx.get("season"))
 
@@ -224,7 +230,6 @@ def run(competitions: list[str] | None = None) -> dict:
                 try:
                     resp = client.get(
                         f"{BASE_URL}/competitions/{code}/matches",
-                        params={"status": "SCHEDULED,TIMED,FINISHED"},
                         timeout=60,
                     )
                     resp.raise_for_status()
