@@ -90,8 +90,10 @@ def step_ingest_live() -> dict:
         if results:
             ok = {c: r.get("count", 0) for c, r in results.items() if "error" not in r}
             errs = {c: r["error"] for c, r in results.items() if "error" in r}
+            if ok and not errs and all(n > 0 for n in ok.values()):
+                return {"status": "ingested", "source": "football-data.org", "results": ok}
             if ok:
-                return {"status": "ingested", "source": "football-data.org", "results": ok, "errors": errs}
+                return {"status": "error", "source": "football-data.org", "error": "Incomplete fixture refresh", "results": ok, "errors": errs}
         log.warning("football-data.org ingestion produced no results — falling back to API-Football")
     else:
         log.warning("football-data.org token not configured — using API-Football fallback")
@@ -100,7 +102,7 @@ def step_ingest_live() -> dict:
 
     if not _config_value("API_FOOTBALL_KEY"):
         log.warning("API-Football key not configured either — skipping live ingestion")
-        return {"status": "skipped", "reason": "no_api_key"}
+        return {"status": "error", "error": "No live data API key configured"}
 
     results = {}
     for label, league_id in (("la_liga", LEAGUE_ID_LA_LIGA), ("ucl", LEAGUE_ID_UCL)):
@@ -110,7 +112,9 @@ def step_ingest_live() -> dict:
         except Exception as exc:
             log.error("Live ingestion failed for %s: %s", label, exc)
             results[label] = f"error: {exc}"
-    return {"status": "ingested", "source": "api-football", "results": results}
+    if any(v != "ok" for v in results.values()):
+        return {"status": "error", "error": "Incomplete fixture refresh", "source": "api-football", "results": results}
+    return {"status": "error", "error": "Fallback data not verified as current-season", "source": "api-football", "results": results}
 
 
 # ===================================================================
@@ -414,6 +418,11 @@ def run_pipeline(
         try:
             result = step_ingest_live()
             summary["steps"]["live_ingestion"] = result
+            if result.get("status") == "ingested":
+                execute("""INSERT INTO system_config (key,value,category,description,is_secret)
+                    VALUES ('last_live_sync_at', NOW()::text,'pipeline','Last complete live fixture refresh',false),
+                           ('last_live_source',%s,'pipeline','Fixture refresh source',false)
+                    ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()""", (result["source"],))
         except Exception as exc:
             log.error("Live ingestion failed: %s", exc)
             summary["steps"]["live_ingestion"] = {"status": "error", "error": str(exc)}
@@ -557,6 +566,8 @@ def main() -> None:
     )
 
     print("\n" + json.dumps(summary, indent=2, default=str))
+    if any(isinstance(step, dict) and step.get("status") == "error" for step in summary.get("steps", {}).values()):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
