@@ -2,7 +2,7 @@
 -- Run: psql -U postgres -d onside -f scripts/migrate.sql
 
 -- Extensions
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+-- PostgreSQL 13+ provides gen_random_uuid().
 
 -- Enum for user roles
 DO $$ BEGIN
@@ -13,7 +13,7 @@ END $$;
 
 -- Users table
 CREATE TABLE IF NOT EXISTS users (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email VARCHAR(255) UNIQUE NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   name VARCHAR(255) NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS users (
 
 -- System config table (admin-managed key-value store)
 CREATE TABLE IF NOT EXISTS system_config (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   key VARCHAR(255) UNIQUE NOT NULL,
   value TEXT NOT NULL,
   category VARCHAR(100) NOT NULL DEFAULT 'general',
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS system_config (
 
 -- Teams table
 CREATE TABLE IF NOT EXISTS teams (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(255) NOT NULL,
   short_name VARCHAR(10),
   country VARCHAR(100),
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS teams (
 
 -- Players table
 CREATE TABLE IF NOT EXISTS players (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name VARCHAR(255) NOT NULL,
   team_id UUID REFERENCES teams(id) ON DELETE SET NULL,
   position VARCHAR(50),
@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS players (
 
 -- Matches table
 CREATE TABLE IF NOT EXISTS matches (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   external_id VARCHAR(100),
   competition VARCHAR(100) NOT NULL,
   season VARCHAR(20),
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS matches (
 
 -- Predictions table
 CREATE TABLE IF NOT EXISTS predictions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   match_id UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   predicted_home_score DECIMAL(4,2),
   predicted_away_score DECIMAL(4,2),
@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS predictions (
 
 -- Player predictions table
 CREATE TABLE IF NOT EXISTS player_predictions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   prediction_id UUID NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
   player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
   goal_prob DECIMAL(5,4) NOT NULL DEFAULT 0,
@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS player_predictions (
 
 -- ID mapping table
 CREATE TABLE IF NOT EXISTS id_mapping (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   entity_type VARCHAR(20) NOT NULL CHECK (entity_type IN ('team', 'player')),
   internal_id UUID NOT NULL,
   statsbomb_id VARCHAR(100),
@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS id_mapping (
 
 -- Canonical team-name registry (single source of truth for identity)
 CREATE TABLE IF NOT EXISTS team_aliases (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   alias VARCHAR(120) NOT NULL,
   fit_name VARCHAR(120) NOT NULL,
   source VARCHAR(50) NOT NULL DEFAULT 'team_registry',
@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS team_aliases (
 
 -- Track record table
 CREATE TABLE IF NOT EXISTS track_record (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   prediction_id UUID NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
   match_id UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
   predicted_outcome VARCHAR(20) NOT NULL,
@@ -150,7 +150,7 @@ CREATE INDEX IF NOT EXISTS idx_track_record_match ON track_record(match_id);
 
 -- Pipeline run log (honest status for the admin pipeline page)
 CREATE TABLE IF NOT EXISTS pipeline_runs (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   status VARCHAR(20) NOT NULL CHECK (status IN ('running', 'success', 'failed')),
   model_version VARCHAR(50),
   fixtures_processed INTEGER,
@@ -187,3 +187,14 @@ INSERT INTO system_config (key, value, category, description, is_secret) VALUES
   ('pipeline_schedule_cron', '0 6 * * *', 'pipeline', 'Cron schedule for prediction pipeline (UTC)', false),
   ('maintenance_mode', 'false', 'system', 'Enable maintenance mode', false)
 ON CONFLICT (key) DO NOTHING;
+
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS odds_home NUMERIC(10,3);
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS odds_draw NUMERIC(10,3);
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS odds_away NUMERIC(10,3);
+CREATE TABLE IF NOT EXISTS bet_log (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), match_id UUID NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  market TEXT NOT NULL, pick TEXT NOT NULL, odds NUMERIC(12,3) NOT NULL,
+  stake NUMERIC(12,2) NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  payout NUMERIC(12,2) NOT NULL DEFAULT 0, notes TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO system_config (key,value,category,description,is_secret) VALUES ('football_data_org_key','','api_keys','Football-data.org API key',true) ON CONFLICT (key) DO NOTHING;
