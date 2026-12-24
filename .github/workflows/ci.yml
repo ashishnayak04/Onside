@@ -43,6 +43,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node tests/seed-fixture.mjs
+      - run: pip install psycopg2-binary requests
+      - run: PYTHONPATH=../pipeline python -m unittest discover -s ../pipeline/tests -p 'test_live_ingestion.py' -v
       - run: |
           set -e
           npm start -- -H 127.0.0.1 -p 14200 > /tmp/onside.log 2>&1 &

@@ -2,7 +2,7 @@
 
 Single entrypoint that runs the full pipeline:
   1. Load historical data (StatsBomb) if needed
-  2. Ingest live fixtures (API-Football) if key is configured
+  2. Refresh current-season fixtures and delayed results (football-data.org)
   3. Build features for upcoming matches
   4. Run Dixon-Coles model
   5. Write predictions to DB
@@ -74,47 +74,46 @@ def _config_value(key: str) -> str:
 
 
 def step_ingest_live() -> dict:
-    """Ingest current-season fixtures.
+    """Fetch the current-season fixture and delayed-result feed.
 
-    Primary source is football-data.org (recommended free current-season API).
-    Falls back to API-Football when no football-data.org token is configured.
+    The legacy API-Football free tier may only serve historical seasons.
+    It is never a silent fallback for current fixtures.
     """
-    log.info("=" * 60)
-    log.info("STEP 2: Ingesting live fixtures (football-data.org, fallback API-Football)")
-    log.info("=" * 60)
+    if not _config_value("FOOTBALL_DATA_ORG_KEY"):
+        return {"status": "error", "error": "FOOTBALL_DATA_ORG_KEY is required for current-season data"}
 
-    if _config_value("FOOTBALL_DATA_ORG_KEY"):
-        from ingestion.football_data_org_loader import run as fdorg_run
+    from ingestion.football_data_org_loader import DEFAULT_COMPETITIONS, run as fdorg_run
 
-        results = fdorg_run()
-        if results:
-            ok = {c: r.get("count", 0) for c, r in results.items() if "error" not in r}
-            errs = {c: r["error"] for c, r in results.items() if "error" in r}
-            if ok and not errs and all(n > 0 for n in ok.values()):
-                return {"status": "ingested", "source": "football-data.org", "results": ok}
-            if ok:
-                return {"status": "error", "source": "football-data.org", "error": "Incomplete fixture refresh", "results": ok, "errors": errs}
-        log.warning("football-data.org ingestion produced no results — falling back to API-Football")
+    results = fdorg_run()
+    expected = set(DEFAULT_COMPETITIONS)
+    ok = {code: result.get("count", 0) for code, result in results.items()
+          if "error" not in result}
+    if set(results) == expected and set(ok) == expected and all(isinstance(n, int) and n > 0 for n in ok.values()):
+        return {"status": "ingested", "source": "football-data.org", "results": ok}
+    return {"status": "error", "error": "Incomplete current-season fixture refresh"}
+
+
+def refresh_live_snapshot() -> dict:
+    """Record the latest attempt separately from the last complete snapshot."""
+    execute("""INSERT INTO system_config (key,value,category,description,is_secret)
+        VALUES ('last_live_attempt_status','running','pipeline','Latest fixture refresh attempt',false)
+        ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()""")
+    try:
+        result = step_ingest_live()
+    except Exception as exc:
+        log.warning("Fixture refresh failed (%s)", type(exc).__name__)
+        result = {"status": "error", "error": "Provider refresh failed"}
+
+    if result.get("status") == "ingested":
+        execute("""INSERT INTO system_config (key,value,category,description,is_secret)
+            VALUES ('last_live_sync_at', NOW()::text,'pipeline','Last complete provider refresh',false),
+                   ('last_live_source',%s,'pipeline','Fixture refresh source',false),
+                   ('last_live_attempt_status','success','pipeline','Latest fixture refresh attempt',false)
+            ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()""", (result["source"],))
     else:
-        log.warning("football-data.org token not configured — using API-Football fallback")
-
-    from ingestion.api_football_loader import run as ingest_live_run, LEAGUE_ID_LA_LIGA, LEAGUE_ID_UCL
-
-    if not _config_value("API_FOOTBALL_KEY"):
-        log.warning("API-Football key not configured either — skipping live ingestion")
-        return {"status": "error", "error": "No live data API key configured"}
-
-    results = {}
-    for label, league_id in (("la_liga", LEAGUE_ID_LA_LIGA), ("ucl", LEAGUE_ID_UCL)):
-        try:
-            ingest_live_run(league_id=league_id)
-            results[label] = "ok"
-        except Exception as exc:
-            log.error("Live ingestion failed for %s: %s", label, exc)
-            results[label] = f"error: {exc}"
-    if any(v != "ok" for v in results.values()):
-        return {"status": "error", "error": "Incomplete fixture refresh", "source": "api-football", "results": results}
-    return {"status": "error", "error": "Fallback data not verified as current-season", "source": "api-football", "results": results}
+        execute("""UPDATE system_config SET value='failed',updated_at=NOW()
+            WHERE key='last_live_attempt_status'""")
+    return result
 
 
 # ===================================================================
@@ -416,18 +415,20 @@ def run_pipeline(
     # Step 2: Live ingestion
     if not skip_live:
         try:
-            result = step_ingest_live()
-            summary["steps"]["live_ingestion"] = result
-            if result.get("status") == "ingested":
-                execute("""INSERT INTO system_config (key,value,category,description,is_secret)
-                    VALUES ('last_live_sync_at', NOW()::text,'pipeline','Last complete live fixture refresh',false),
-                           ('last_live_source',%s,'pipeline','Fixture refresh source',false)
-                    ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()""", (result["source"],))
+            summary["steps"]["live_ingestion"] = refresh_live_snapshot()
         except Exception as exc:
-            log.error("Live ingestion failed: %s", exc)
-            summary["steps"]["live_ingestion"] = {"status": "error", "error": str(exc)}
+            log.error("Live ingestion failed (%s)", type(exc).__name__)
+            summary["steps"]["live_ingestion"] = {"status": "error", "error": "Could not complete provider refresh"}
     else:
         summary["steps"]["live_ingestion"] = {"status": "skipped"}
+
+    if not skip_live and summary["steps"]["live_ingestion"].get("status") != "ingested":
+        # Do not generate new predictions or train from a failed/partial refresh.
+        summary["elapsed_seconds"] = round(time.time() - start, 1)
+        if run_id:
+            execute("UPDATE pipeline_runs SET status='failed', error=%s, finished_at=NOW() WHERE id=%s",
+                    (summary["steps"]["live_ingestion"].get("error", "Incomplete refresh"), run_id))
+        return summary
 
     # Step 3: Promote finished live matches into training history
     # (the self-learning loop — model learns from the current season).
@@ -548,7 +549,7 @@ def main() -> None:
     parser.add_argument("--skip-historical", action="store_true",
                         help="Skip StatsBomb data loading")
     parser.add_argument("--skip-live", action="store_true",
-                        help="Skip API-Football ingestion")
+                        help="Skip provider refresh for intentional offline/local operation")
     parser.add_argument("--backtest", action="store_true",
                         help="Run backtest only (no writes)")
     args = parser.parse_args()

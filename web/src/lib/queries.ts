@@ -178,6 +178,7 @@ export interface HubSummary {
   model_version: string | null;
   last_live_sync_at: string | null;
   last_live_source: string | null;
+  last_live_attempt_status: string | null;
 }
 
 export async function getHubSummary(): Promise<HubSummary> {
@@ -206,7 +207,7 @@ export async function getHubSummary(): Promise<HubSummary> {
         ORDER BY finished_at DESC NULLS LAST
         LIMIT 1
       `),
-      queryOne<{ synced: string | null; source: string | null }>("SELECT MAX(value) FILTER (WHERE key='last_live_sync_at') AS synced, MAX(value) FILTER (WHERE key='last_live_source') AS source FROM system_config WHERE key IN ('last_live_sync_at','last_live_source')"),
+      queryOne<{ synced: string | null; source: string | null; attempt: string | null }>("SELECT MAX(value) FILTER (WHERE key='last_live_sync_at') AS synced, MAX(value) FILTER (WHERE key='last_live_source') AS source, MAX(value) FILTER (WHERE key='last_live_attempt_status') AS attempt FROM system_config WHERE key IN ('last_live_sync_at','last_live_source','last_live_attempt_status')"),
     ]);
 
     return {
@@ -219,6 +220,7 @@ export async function getHubSummary(): Promise<HubSummary> {
       model_version: latest?.model_version ?? null,
       last_live_sync_at: live?.synced ?? null,
       last_live_source: live?.source ?? null,
+      last_live_attempt_status: live?.attempt ?? null,
     };
   } catch (e) {
     console.error("getHubSummary failed:", e);

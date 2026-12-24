@@ -189,10 +189,10 @@ export function MatchdayBoard({
   return (
     <div className="space-y-6">
       <div className="dash-card p-3 text-sm text-stale" role="status">
-        {summary.last_live_sync_at && Date.now() - Date.parse(summary.last_live_sync_at) <= 3 * 3600000
-          ? "Fixture data last refreshed successfully."
-          : "Fixture data may be stale or has not been verified. Check before relying on dates/results."}
-        {" "}Source: {summary.last_live_source || "Not verified"}. Predictions are estimates, not guarantees.
+        {summary.last_live_attempt_status === "success" && summary.last_live_sync_at && Date.now() - Date.parse(summary.last_live_sync_at) <= 3 * 3600000
+          ? "Last complete provider refresh succeeded. Free-tier scores and schedules may be delayed."
+          : "Fixture data may be stale or unverified. Check official fixtures and results before relying on these dates."}
+        {" "}Last refresh attempt: {summary.last_live_attempt_status || "Not verified"}. Source: {summary.last_live_source || "Not verified"}. Predictions are estimates, not guarantees.
         {" "}<button className="underline" onClick={() => window.location.reload()}>Refresh</button>
       </div>
       {loadError && <p role="alert" className="text-danger2">{loadError}</p>}
