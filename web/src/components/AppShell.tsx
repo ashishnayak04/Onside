@@ -83,11 +83,11 @@ export function AppShell({
               </div>
             )}
             <Link
-              href="/pipeline"
+              href="/methodology"
               className="text-xs font-mono text-stale hover:text-chalk px-2 py-1 rounded-md hover:bg-ink transition-colors"
-              title="Data sync & internal settings"
+              title="How predictions are produced"
             >
-              Sync
+              Methodology
             </Link>
           </div>
         </div>
