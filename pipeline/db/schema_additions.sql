@@ -2,7 +2,7 @@
 -- This is a NEW table — no existing tables are modified.
 
 CREATE TABLE IF NOT EXISTS historical_matches (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   statsbomb_match_id VARCHAR(100) UNIQUE,
   competition VARCHAR(100) NOT NULL,
   season VARCHAR(100),
@@ -32,3 +32,12 @@ DO $$ BEGIN
 EXCEPTION
   WHEN duplicate_object THEN null;
 END $$;
+
+ALTER TABLE historical_matches ADD COLUMN IF NOT EXISTS odds_home REAL;
+ALTER TABLE historical_matches ADD COLUMN IF NOT EXISTS odds_draw REAL;
+ALTER TABLE historical_matches ADD COLUMN IF NOT EXISTS odds_away REAL;
+ALTER TABLE historical_matches ADD COLUMN IF NOT EXISTS home_shots REAL;
+ALTER TABLE historical_matches ADD COLUMN IF NOT EXISTS away_shots REAL;
+ALTER TABLE historical_matches ADD COLUMN IF NOT EXISTS home_sot REAL;
+ALTER TABLE historical_matches ADD COLUMN IF NOT EXISTS away_sot REAL;
+ALTER TABLE historical_matches ADD COLUMN IF NOT EXISTS source VARCHAR(50);
